@@ -203,7 +203,7 @@
   }
 
   /* ===== 복사 · 엑셀 · 삭제 ===== */
-  // 텍스트 복사·엑셀: 담당자 이름은 넣지 않음(담당자 이름 출력 예외는 사내 인쇄물에 한정 — 정책 재설정 2026-11-13·11-27)
+  // 대체출고 복사·엑셀: 담당자 이름은 넣지 않음(담당자 이름 출력 예외는 사내 인쇄물에 한정 — 정책 재설정 2026-11-13·11-27)
   var HEAD=['PLU','제품코드','제품명','LOT넘버','제조일자','입고수량','차수'];
   var QTY_COL=5;
   function flat(v){var out=[];v.list.forEach(function(r){
@@ -214,7 +214,7 @@
      - [인쇄]: 지금 보이는 목록(차수·단품/GIFT·검색·담당자 탭·정렬 순서)
      - [전체 인쇄]: '전체 담당'일 때만 보임. 고른 차수의 모든 제품(검색·단품/GIFT 무시)을 담당자별로 페이지를 나눠서(담당자 탭 순서, '담당자 없음'은 맨 뒤)
      담당자 이름: 정보보안팀 승인에 따른 정책 재설정(2026-11-27)으로 '품질리스트 사내 인쇄물'에 한해 페이지 나눔·페이지 제목 표시만 허용.
-     텍스트 복사·엑셀 등 다른 출력에는 넣지 않음 */
+     대체출고 복사·엑셀 등 다른 출력에는 넣지 않음 */
   var NO_MGR='담당자 없음';
   function mgrOf(r){return r.mgr||NO_MGR}
   function baseTitle(b){return '품질리스트'+(b?' · '+b.label:batches.length>1?' · 전체 차수':'')}
@@ -264,11 +264,23 @@
     var doc=fr.contentWindow.document;doc.open();doc.write(html);doc.close();
     setTimeout(function(){try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){toast('인쇄 창을 열지 못했습니다.')}},150);
   }
+  /* 대체출고 복사: 제품코드 | 제품명 | 수량. 수량 = 그 제품코드가 지금 목록에 나온 줄(LOT) 수(품질로 뺄 개수).
+     GIFT도 GIFT 줄 수로 셈(구성품 줄은 넣지 않음). 화면 순서대로, 같은 코드는 처음 자리에 한 줄. 코드가 없으면 PLU로 묶음 */
+  function altRows(v){
+    var groups={},order=[];
+    v.list.forEach(function(r){
+      var k=r.code?'c:'+r.code:'p:'+(r.plu||r.name);
+      if(!groups[k]){groups[k]={code:r.code||'',name:r.kind==='GIFT'?r.name+' (GIFT)':r.name,n:0};order.push(k)}
+      groups[k].n++;
+    });
+    return order.map(function(k){var g=groups[k];return[g.code,g.name,g.n]});
+  }
   function copyText(){
     var v=lastView;if(!v||!v.list.length){toast('복사할 품질리스트가 없습니다.');return}
     var clean=function(x){return String(x==null?'':x).replace(/[\t\r\n]+/g,' ').trim()};
-    var text=[HEAD].concat(flat(v)).map(function(r){return r.map(clean).join('\t')}).join('\n');
-    var done=function(){toast(fmt(v.list.length)+'개 제품을 복사했습니다. (GIFT 구성품 포함)')};
+    var rows=altRows(v),total=rows.reduce(function(s,r){return s+r[2]},0);
+    var text=[['제품코드','제품명','수량']].concat(rows).map(function(r){return r.map(clean).join('\t')}).join('\n');
+    var done=function(){toast('대체출고 복사: 제품코드 '+fmt(rows.length)+'개 · 수량 '+fmt(total))};
     var fallback=function(){var ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-1000px;opacity:0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();if(ok)done();else toast('복사하지 못했습니다. 다시 시도해 주세요.')};
     if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(text).then(done,fallback);else fallback();
   }
