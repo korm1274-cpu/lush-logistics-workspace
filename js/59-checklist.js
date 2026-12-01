@@ -386,9 +386,10 @@
     }).join('');
     $('ckPalList').innerHTML='<div class="cs-table-wrap"><table class="cs-table"><thead><tr><th class="cs-plu">PLU</th><th class="cs-code">제품코드</th><th class="cs-name">품명</th><th class="cs-mgr">담당자</th><th class="cs-lot">LOT넘버</th><th class="cs-date">제조일자</th><th class="cs-num">수량</th></tr></thead>'+body+'</table></div>';
   }
+  // Pallet 조회 텍스트 복사·엑셀: 담당자 이름은 열·제목·파일 이름 어디에도 넣지 않음(담당자 이름 출력 예외는 사내 인쇄물에 한정 — 정책 재설정 2026-11-13·12-01)
   function palletFlat(v){
-    var head=['차수','REF넘버','Pallet','PLU','제품코드','품명','담당자','LOT넘버','제조일자','수량'],out=[head];
-    v.order.forEach(function(k){var g=v.groups[k];g.items.forEach(function(x){out.push([g.batch.label,g.ref,g.cs,x.plu,x.code,x.name,x.mgr,x.lot,x.date,x.qty])})});
+    var head=['차수','REF넘버','Pallet','PLU','제품코드','품명','LOT넘버','제조일자','수량'],out=[head];
+    v.order.forEach(function(k){var g=v.groups[k];g.items.forEach(function(x){out.push([g.batch.label,g.ref,g.cs,x.plu,x.code,x.name,x.lot,x.date,x.qty])})});
     return out;
   }
   function palletCopy(){
@@ -402,13 +403,14 @@
   function palletExport(){
     var v=palletView;if(!v||!v.order.length){toast('내보낼 팔렛이 없습니다.');return}
     xlsx().then(function(){
-      var rows=palletFlat(v),title='Pallet 조회 · '+$('ckTitle').textContent.replace(/^입고리스트 · /,'')+($('ckPalRef').value?' · REF '+$('ckPalRef').value:'');
+      var b0=lastView&&lastView.batch;
+      var rows=palletFlat(v),title='Pallet 조회 · '+(b0?b0.label:rangeText()+'전체 차수')+(colFilter?' · '+colFilter:'')+(sheetFilter?' · '+sheetFilter:'')+(qOnly?' · 품질 대상':'')+($('ckPalRef').value?' · REF '+$('ckPalRef').value:'');
       var ws=XLSX.utils.aoa_to_sheet([[title]].concat(rows));
       ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:rows[0].length-1}}];
-      ws['!cols']=[{wch:10},{wch:14},{wch:12},{wch:9},{wch:12},{wch:40},{wch:10},{wch:16},{wch:12},{wch:9}];
+      ws['!cols']=[{wch:10},{wch:14},{wch:12},{wch:9},{wch:12},{wch:40},{wch:16},{wch:12},{wch:9}];
       ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:rows.length,c:rows[0].length-1}})};
       var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Pallet 조회');
-      var d=new Date(),b=lastView&&lastView.batch,name='Pallet조회_'+(b?b.label.replace(/\s+/g,''):'전체차수')+(mgrFilter?'_'+mgrFilter:'')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
+      var d=new Date(),b=lastView&&lastView.batch,name='Pallet조회_'+(b?b.label.replace(/\s+/g,''):'전체차수')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
       XLSX.writeFile(wb,name);toast(name+' 저장');
     }).catch(function(e){toast('엑셀 내보내기에 실패했습니다. '+((e&&e.message)||''))});
   }
