@@ -494,11 +494,11 @@
     });
     return{head:head,rows:rows,total:list.reduce(function(s,r){return s+q(r)},0)};
   }
-  // opt.portrait: A4 세로(폭 약 720px) — 완팔렛 인쇄. 줄 배열에 cls가 있으면 <tr class>(예: REF 묶음 번갈아 채우기 'z')
+  // opt.portrait: A4 세로(폭 약 720px), opt.big: 글씨 15px·제목 18px — 완팔렛 인쇄. {c,b}: 가운데·굵게 칸. 줄 배열에 cls가 있으면 <tr class>(예: REF 묶음 번갈아 채우기 'z')
   function printDoc(docTitle,sections,opt){
-    var portrait=!!(opt&&opt.portrait),PW=portrait?720:1060;
+    var portrait=!!(opt&&opt.portrait),big=!!(opt&&opt.big),PW=portrait?720:1060;
     var cell=function(x,i){
-      if(x&&typeof x==='object'&&'c' in x)return '<td class="m">'+esc(x.c==null?'':x.c)+'</td>'; // 가운데 정렬 칸
+      if(x&&typeof x==='object'&&'c' in x)return '<td class="m'+(x.b?' b':'')+'">'+esc(x.c==null?'':x.c)+'</td>'; // 가운데 정렬 칸
       if(x&&typeof x==='object'&&'n' in x)return '<td class="n">'+fmt(x.n)+'</td>';
       if(x&&typeof x==='object'&&'name' in x)return '<td class="nm">'+esc(x.name)+(x.sub?'<small>'+esc(x.sub)+'</small>':'')+'</td>';
       return '<td'+(i===1?' class="nm"':'')+'>'+esc(x==null?'':x)+'</td>';
@@ -513,9 +513,10 @@
       'thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}'+
       'th,td{border:1px solid #9a9a9a;padding:4px 6px;vertical-align:middle}'+
       'thead th{background:#d9d9d9;font-weight:700;text-align:center;white-space:nowrap}'+
-      'td.m{text-align:center;white-space:nowrap}tr.z td{background:#ececec}'+
+      'td.m{text-align:center;white-space:nowrap}tr.z td{background:#ececec}td.b{font-weight:700}'+
+      (big?'body.big h1{font-size:18px}body.big table{font-size:15px}body.big th,body.big td{padding:8px 10px}body.big thead th{font-size:14px}':'')+
       'td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td.nm small{display:block;color:#555;font-size:9.5px}'+
-      '</style></head><body>'+
+      '</style></head><body'+(big?' class="big"':'')+'>'+
       sections.map(function(s){
         return '<div class="page"><h1>'+esc(s.title)+'</h1><p class="info">'+esc(s.info)+'</p><table><thead><tr>'+s.head.map(function(h){return '<th>'+esc(h)+'</th>'}).join('')+'</tr></thead><tbody>'+
           s.rows.map(function(r){return '<tr'+(r.cls?' class="'+r.cls+'"':'')+'>'+r.map(cell).join('')+'</tr>'}).join('')+'</tbody></table></div>';
@@ -597,11 +598,11 @@
     var rows=[],prev=null,band=0;
     r.full.forEach(function(g){
       if(prev!==null&&g.ref!==prev)band=1-band;prev=g.ref;
-      var row=[{c:g.ref},{c:g.cs},{c:g.mgr}];if(band)row.cls='z';rows.push(row);
+      var row=[{c:g.ref,b:1},{c:g.cs,b:1},{c:g.mgr}];if(band)row.cls='z';rows.push(row);
     });
     var title=v.batch.label+' '+fmt(r.total)+'팔렛 입고 중 완팔렛 '+fmt(r.full.length)+'팔렛';
     var info=(isDay(v.batch.eta)?'입고 예정일 '+v.batch.eta+' · ':'')+'담당자(SPA 포함) 1명인 팔렛 · REF·팔렛 오름차순 · '+printDate();
-    printDoc(title,[{title:title,info:info,head:['REF넘버','팔렛','담당자'],rows:rows}],{portrait:true});
+    printDoc(title,[{title:title,info:info,head:['REF넘버','팔렛','담당자'],rows:rows}],{portrait:true,big:true});
   }
   // 품질 불일치 목록 → 엑셀(수입팀 리스트 수정 요청용): 차수 · 구분 · PLU · 품명 · 품질 LOT/제조일자 · 사유 · 입고리스트 LOT/제조일자
   function exportMismatch(){
