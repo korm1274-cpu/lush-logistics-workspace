@@ -240,11 +240,11 @@
     var title=sections.length===1?sections[0].title:baseTitle(current())+' · 담당자별';
     var td=function(x,c){return '<td'+(c?' class="'+c+'"':'')+'>'+esc(x==null?'':x)+'</td>'};
     var page=function(s){
-      var rows=s.list.map(function(r){return{code:r.code,name:r.kind==='GIFT'?r.name+' (GIFT)':r.name,lot:r.lot,date:r.date,gift:r.kind==='GIFT'}});
+      var rows=s.list.map(function(r){return{code:r.code,name:r.kind==='GIFT'?r.name+' (GIFT)':r.name,lot:r.lot,date:r.date,qty:r.qty==null||r.qty===''?'':fmt(r.qty),gift:r.kind==='GIFT'}});
       return '<div class="page"><h1>'+esc(s.title)+'</h1><p class="info">'+esc(s.info+when)+'</p>'+
-        '<table><colgroup><col style="width:14%"><col style="width:46%"><col style="width:18%"><col style="width:12%"><col style="width:10%"></colgroup>'+
-        '<thead><tr><th>제품코드</th><th>제품명</th><th>LOT번호</th><th>제조일자</th><th>확인</th></tr></thead><tbody>'+
-        rows.map(function(r){return '<tr'+(r.gift?' class="g"':'')+'>'+td(r.code,'c')+td(r.name,'nm')+td(r.lot,'c')+td(r.date,'d')+'<td class="ck"></td></tr>'}).join('')+
+        '<table><colgroup><col style="width:14%"><col style="width:38%"><col style="width:18%"><col style="width:12%"><col style="width:8%"><col style="width:10%"></colgroup>'+
+        '<thead><tr><th>제품코드</th><th>제품명</th><th>LOT번호</th><th>제조일자</th><th>입고수량</th><th>확인</th></tr></thead><tbody>'+
+        rows.map(function(r){return '<tr'+(r.gift?' class="g"':'')+'>'+td(r.code,'c')+td(r.name,'nm')+td(r.lot,'c')+td(r.date,'d')+td(r.qty,'d')+'<td class="ck"></td></tr>'}).join('')+
         '</tbody></table></div>';
     };
     var html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+
