@@ -1,6 +1,6 @@
 /* <script> (index.html에서 그대로 옮김) */
 (()=>{
-  const KEY='lush_schedule_events_v1',TEAM_SIZE=14;
+  const KEY='lush_schedule_events_v1',TEAM_SIZE=13;
   const IMPORT_API='/api/calendar';
   const IMPORT_CACHE_KEY='lush_calendar_import_cache_v1';
   const IMPORT_REFRESH_MS=60000;
