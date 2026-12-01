@@ -264,7 +264,7 @@
     var doc=fr.contentWindow.document;doc.open();doc.write(html);doc.close();
     setTimeout(function(){try{fr.contentWindow.focus();fr.contentWindow.print()}catch(e){toast('인쇄 창을 열지 못했습니다.')}},150);
   }
-  /* 대체출고 복사: 제품코드 | 제품명 | 수량. 수량 = 그 제품코드가 지금 목록에 나온 줄(LOT) 수(품질로 뺄 개수).
+  /* 대체출고 복사: 제품코드 | 제품명 | 수량(머리글 줄 없음). 수량 = 그 제품코드가 지금 목록에 나온 줄(LOT) 수(품질로 뺄 개수).
      GIFT도 GIFT 줄 수로 셈(구성품 줄은 넣지 않음). 화면 순서대로, 같은 코드는 처음 자리에 한 줄. 코드가 없으면 PLU로 묶음 */
   function altRows(v){
     var groups={},order=[];
@@ -279,7 +279,7 @@
     var v=lastView;if(!v||!v.list.length){toast('복사할 품질리스트가 없습니다.');return}
     var clean=function(x){return String(x==null?'':x).replace(/[\t\r\n]+/g,' ').trim()};
     var rows=altRows(v),total=rows.reduce(function(s,r){return s+r[2]},0);
-    var text=[['제품코드','제품명','수량']].concat(rows).map(function(r){return r.map(clean).join('\t')}).join('\n');
+    var text=rows.map(function(r){return r.map(clean).join('\t')}).join('\n');
     var done=function(){toast('대체출고 복사: 제품코드 '+fmt(rows.length)+'개 · 수량 '+fmt(total))};
     var fallback=function(){var ta=document.createElement('textarea');ta.value=text;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:-1000px;opacity:0';document.body.appendChild(ta);ta.select();var ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();if(ok)done();else toast('복사하지 못했습니다. 다시 시도해 주세요.')};
     if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(text).then(done,fallback);else fallback();
