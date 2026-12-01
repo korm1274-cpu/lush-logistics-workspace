@@ -325,7 +325,7 @@
   /* ===== Pallet 조회(입고리스트 맨 아래, 접었다 폈다) =====
      위에서 고른 입고일·차수와 필터(주문·매장·담당자·품질 대상·검색)가 걸린 제품 목록의 팔렛 상세를
      REF → 케이스 → 제품(PLU · 제품코드 · 품명 · 담당자 · LOT · 제조일자 · 수량)으로 묶어 보여 줌 */
-  var PALLET_OPEN_KEY='lush_ck_pallet_open_v1',palletView=null;
+  var palletView=null;
   function nat(a,b){return String(a).localeCompare(String(b),'ko',{numeric:true})}
   function palletItems(list){
     var out=[],seen={};
@@ -494,30 +494,31 @@
     });
     return{head:head,rows:rows,total:list.reduce(function(s,r){return s+q(r)},0)};
   }
-  function printDoc(docTitle,sections){
+  // opt.portrait: A4 세로(폭 약 720px) — 완팔렛 인쇄. 줄 배열에 cls가 있으면 <tr class>(예: REF 묶음 번갈아 채우기 'z')
+  function printDoc(docTitle,sections,opt){
+    var portrait=!!(opt&&opt.portrait),PW=portrait?720:1060;
     var cell=function(x,i){
-      if(x&&typeof x==='object'&&x.skip)return ''; // 위 칸의 rowspan에 합쳐진 칸
-      if(x&&typeof x==='object'&&'rs' in x)return '<td class="m" rowspan="'+x.rs+'">'+esc(x.v==null?'':x.v)+'</td>';
+      if(x&&typeof x==='object'&&'c' in x)return '<td class="m">'+esc(x.c==null?'':x.c)+'</td>'; // 가운데 정렬 칸
       if(x&&typeof x==='object'&&'n' in x)return '<td class="n">'+fmt(x.n)+'</td>';
       if(x&&typeof x==='object'&&'name' in x)return '<td class="nm">'+esc(x.name)+(x.sub?'<small>'+esc(x.sub)+'</small>':'')+'</td>';
       return '<td'+(i===1?' class="nm"':'')+'>'+esc(x==null?'':x)+'</td>';
     };
     var html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+esc(docTitle)+'</title><style>'+
-      '@page{size:A4 landscape;margin:8mm}'+
+      '@page{size:A4 '+(portrait?'portrait':'landscape')+';margin:8mm}'+
       '*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}'+
       'html,body{margin:0;background:#fff;color:#111;font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",sans-serif}'+
-      '.page{width:1060px}.page+.page{break-before:page;page-break-before:always}'+
+      '.page{width:'+PW+'px}.page+.page{break-before:page;page-break-before:always}'+
       'h1{font-size:16px;margin:0 0 4px}p.info{font-size:11px;color:#444;margin:0 0 8px}'+
       'table{width:100%;border-collapse:collapse;font-size:11px}'+
       'thead{display:table-header-group}tr{page-break-inside:avoid;break-inside:avoid}'+
       'th,td{border:1px solid #9a9a9a;padding:4px 6px;vertical-align:middle}'+
       'thead th{background:#d9d9d9;font-weight:700;text-align:center;white-space:nowrap}'+
-      'td.m{text-align:center;white-space:nowrap}'+
+      'td.m{text-align:center;white-space:nowrap}tr.z td{background:#ececec}'+
       'td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}td.nm small{display:block;color:#555;font-size:9.5px}'+
       '</style></head><body>'+
       sections.map(function(s){
         return '<div class="page"><h1>'+esc(s.title)+'</h1><p class="info">'+esc(s.info)+'</p><table><thead><tr>'+s.head.map(function(h){return '<th>'+esc(h)+'</th>'}).join('')+'</tr></thead><tbody>'+
-          s.rows.map(function(r){return '<tr>'+r.map(cell).join('')+'</tr>'}).join('')+'</tbody></table></div>';
+          s.rows.map(function(r){return '<tr'+(r.cls?' class="'+r.cls+'"':'')+'>'+r.map(cell).join('')+'</tr>'}).join('')+'</tbody></table></div>';
       }).join('')+'</body></html>';
     var old=document.getElementById('ckPrintFrame');if(old)old.remove();
     var fr=document.createElement('iframe');fr.id='ckPrintFrame';fr.setAttribute('aria-hidden','true');fr.style.cssText='position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
@@ -525,9 +526,9 @@
     var doc=fr.contentWindow.document;doc.open();doc.write(html);doc.close();
     var go=function(){
       try{
-        // 폭 1페이지: A4 가로 인쇄 폭(약 1060px)보다 가장 넓은 표가 넓으면 그만큼 축소(모든 페이지 같은 배율)
+        // 폭 1페이지: A4 인쇄 폭(가로 약 1060px·세로 약 720px)보다 가장 넓은 표가 넓으면 그만큼 축소(모든 페이지 같은 배율)
         var w=0;doc.querySelectorAll('.page').forEach(function(pg){var tb=pg.querySelector('table');w=Math.max(w,tb.getBoundingClientRect().width,tb.scrollWidth,pg.scrollWidth)});
-        if(w>1060)doc.body.style.zoom=String(Math.floor(1060/w*0.98*1000)/1000); // 테두리 몫으로 2% 여유
+        if(w>PW)doc.body.style.zoom=String(Math.floor(PW/w*0.98*1000)/1000); // 테두리 몫으로 2% 여유
         fr.contentWindow.focus();fr.contentWindow.print();
       }catch(e){toast('인쇄 창을 열지 못했습니다.')}
     };
@@ -570,7 +571,7 @@
     printDoc(base+' · 담당자별 전체 인쇄',sections);
   }
   /* [완팔렛 인쇄](Pallet 조회): 고른 차수 하나의 전체 제품(위 필터와 상관없이)에서 REF·Pallet별로 묶어
-     안의 모든 제품 담당자가 같은 값 하나(SPA 포함)인 Pallet만 → REF 오름차순 · Pallet 오름차순, 열: REF넘버 | 팔렛 | PLU | 담당자
+     안의 모든 제품 담당자가 같은 값 하나(SPA 포함)인 Pallet만 → REF 오름차순 · Pallet 오름차순, A4 세로, 팔렛 한 줄씩 열: REF넘버 | 팔렛 | 담당자(REF가 바뀔 때마다 채우기 번갈아)
      - 담당자 빈 제품이 있거나 한 제품에 담당자가 여럿('A / B')이면 완팔렛 아님. 케이스 번호 없는 상세는 팔렛 수에서 제외
      담당자 이름: 정보보안팀 승인에 따른 정책 재설정(2026-12-01)으로 '입고리스트 Pallet 조회 [완팔렛 인쇄] 사내 인쇄물'에 한해 브라우저 안에서 계산·표시.
      서버 저장·전송·복사·엑셀에는 넣지 않음 */
@@ -583,7 +584,7 @@
     var full=order.map(function(k){return groups[k]}).filter(function(g){
       var ms=uniq(g.items.map(function(x){return String(x.mgr||'').trim()}));
       return ms.length===1&&g.items.every(function(x){return String(x.mgr||'').trim()})&&!/\s\/\s/.test(ms[0]);
-    }).map(function(g){return{ref:g.ref,cs:g.cs,mgr:String(g.items[0].mgr).trim(),plus:uniq(g.items.map(function(x){return x.plu})).sort(nat)}});
+    }).map(function(g){return{ref:g.ref,cs:g.cs,mgr:String(g.items[0].mgr).trim()}});
     full.sort(function(a,b){return nat(a.ref,b.ref)||nat(a.cs,b.cs)});
     return{total:order.length,full:full};
   }
@@ -592,13 +593,15 @@
     if(!v.batch){toast('위에서 차수를 하나 골라 주세요.');return}
     var r=fullPallets(v);
     if(!r.full.length){toast(r.total?'완팔렛(담당자 1명인 팔렛)이 없습니다.':'팔렛 상세(REF·케이스)가 없습니다.');return}
-    var rows=[];
-    r.full.forEach(function(g){g.plus.forEach(function(p,i){
-      rows.push(i?[{skip:1},{skip:1},p,{skip:1}]:[{rs:g.plus.length,v:g.ref},{rs:g.plus.length,v:g.cs},p,{rs:g.plus.length,v:g.mgr}]);
-    })});
+    // 팔렛 하나 = 한 줄. REF가 바뀔 때마다 채우기 없음 ↔ 연한 회색 번갈아
+    var rows=[],prev=null,band=0;
+    r.full.forEach(function(g){
+      if(prev!==null&&g.ref!==prev)band=1-band;prev=g.ref;
+      var row=[{c:g.ref},{c:g.cs},{c:g.mgr}];if(band)row.cls='z';rows.push(row);
+    });
     var title=v.batch.label+' '+fmt(r.total)+'팔렛 입고 중 완팔렛 '+fmt(r.full.length)+'팔렛';
     var info=(isDay(v.batch.eta)?'입고 예정일 '+v.batch.eta+' · ':'')+'담당자(SPA 포함) 1명인 팔렛 · REF·팔렛 오름차순 · '+printDate();
-    printDoc(title,[{title:title,info:info,head:['REF넘버','팔렛','PLU','담당자'],rows:rows}]);
+    printDoc(title,[{title:title,info:info,head:['REF넘버','팔렛','담당자'],rows:rows}],{portrait:true});
   }
   // 품질 불일치 목록 → 엑셀(수입팀 리스트 수정 요청용): 차수 · 구분 · PLU · 품명 · 품질 LOT/제조일자 · 사유 · 입고리스트 LOT/제조일자
   function exportMismatch(){
@@ -630,7 +633,7 @@
   function init(){
     document.querySelectorAll('.ckUploadFile').forEach(function(inp){inp.addEventListener('change',function(){var f=inp.files&&inp.files[0];if(!f)return;if(!canEdit()){toast('게스트는 업로드할 수 없습니다.');inp.value='';return}upload(f,inp)})});
     var view=$('checklistView');if(!view)return;
-    $('ckBatch').addEventListener('change',function(){sheetFilter='';mgrFilter='';palFocus=null;var w=$('ckList').querySelector('.ck-table-wrap');if(w)w.scrollTop=0;$('ckDelete').hidden=!(isAdmin()&&current());render()});
+    $('ckBatch').addEventListener('change',function(){sheetFilter='';mgrFilter='';palFocus=null;if($('ckPallet'))$('ckPallet').open=false;var w=$('ckList').querySelector('.ck-table-wrap');if(w)w.scrollTop=0;$('ckDelete').hidden=!(isAdmin()&&current());render()});
     // 입고일 달력
     $('ckDateBtn').addEventListener('click',function(){var pop=$('ckCal');if(pop.hidden)openCal();else closeCal()});
     $('ckCal').addEventListener('mouseover',function(e){var d=e.target.closest('[data-cal-day]');var info=$('ckCalInfo'),r=dateRange();if(info)info.innerHTML=calInfo(d?d.getAttribute('data-cal-day'):(calStart?'':(r&&r.s===r.e?r.s:'')))});
@@ -657,11 +660,11 @@
       var c=e.target.closest('[data-ck-mgr]');if(!c)return;mgrFilter=c.getAttribute('data-ck-mgr');render();
     });
     $('ckList').addEventListener('click',function(e){if(e.target.closest('[data-ck-miss-toggle]')){missOpen=!missOpen;render();return}var qb=e.target.closest('[data-ck-q]');if(qb){var qk=qb.getAttribute('data-ck-q');qOpen[qk]=!qOpen[qk];render();return}var pl=e.target.closest('[data-ck-pal]');if(pl){var row=(lastView.list||[]).find(function(x){return x.key===pl.getAttribute('data-ck-pal')});if(row){var i=pl.getAttribute('data-ck-pal-i');focusPallet(row,i!=null?(row.details||[])[+i]:null)}return}var ed=e.target.closest('[data-ck-mgr-edit]');if(ed){editMgr(ed);return}var t=e.target.closest('[data-ck-open]');if(!t)return;var k=t.getAttribute('data-ck-open');open[k]=!open[k];render()});
-    // Pallet 조회(맨 아래): 펼침 상태는 이 기기에 기억, REF·검색·복사·엑셀
+    // Pallet 조회(맨 아래): REF·검색·복사·엑셀·완팔렛 인쇄
     var pal=$('ckPallet');
     if(pal){
-      try{pal.open=localStorage.getItem(PALLET_OPEN_KEY)==='1'}catch(e){}
-      pal.addEventListener('toggle',function(){try{localStorage.setItem(PALLET_OPEN_KEY,pal.open?'1':'0')}catch(e){}if(pal.open&&lastView)renderPallet(lastView.list,(lastView.batches||[]).length>1);else if(!pal.open&&palFocus)endPalletFocus()}); // 접으면 보던 줄로
+      // 항상 접힌 상태로 시작(화면을 열 때·차수를 바꿀 때 접음). 표의 Pallet 번호를 누르면 펼쳐짐
+      pal.addEventListener('toggle',function(){if(pal.open&&lastView)renderPallet(lastView.list,(lastView.batches||[]).length>1);else if(!pal.open&&palFocus)endPalletFocus()}); // 접으면 보던 줄로
       $('ckPalRef').addEventListener('change',function(){if(lastView)renderPallet(lastView.list,(lastView.batches||[]).length>1)});
       $('ckPalSearch').addEventListener('input',function(){if(lastView)renderPallet(lastView.list,(lastView.batches||[]).length>1)});
       pal.addEventListener('click',function(e){if(e.target.closest('[data-ck-pal-clear]'))endPalletFocus()});
@@ -671,7 +674,7 @@
     }
     var was=false;
     // 화면을 새로 열면 전체 날짜·가장 최근 입고 예정 차수부터
-    var opened=function(){var on=view.classList.contains('active');if(on&&!was){$('ckDate').value='';syncDateBtn();colFilter='';load()}was=on};
+    var opened=function(){var on=view.classList.contains('active');if(on&&!was){if($('ckPallet'))$('ckPallet').open=false;$('ckDate').value='';syncDateBtn();colFilter='';load()}was=on};
     new MutationObserver(opened).observe(view,{attributes:true,attributeFilter:['class']});
     opened();
   }
