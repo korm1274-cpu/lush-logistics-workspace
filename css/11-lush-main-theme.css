@@ -517,3 +517,9 @@
 #appShell #dashboard .ops-todo-item.todo-expanded .todo-content{white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere!important;}
 #appShell #dashboard .ops-todo-item.todo-expanded .todo-note{display:block!important;-webkit-line-clamp:unset!important;line-clamp:none!important;white-space:pre-line!important;overflow:visible!important;text-overflow:clip!important;}
 @media (hover:none){#appShell #dashboard #dashTodoList .todo-content{cursor:pointer;}}
+
+/* 월별 입고현황: 12개월·합계가 표 안 스크롤 없이 한 번에 보이게(공통 표 높이 제한 480px 해제), PC에서는 줄 높이를 조금 줄여 한 화면에 */
+#appShell #inboundMonthlyView .data-table-wrap{max-height:none!important;overflow-y:visible!important;}
+@media (min-width:901px){
+  #appShell #inboundMonthlyView .data-table th,#appShell #inboundMonthlyView .data-table td{padding-top:8px!important;padding-bottom:8px!important;}
+}
