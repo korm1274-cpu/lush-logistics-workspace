@@ -295,7 +295,7 @@
     }).catch(function(e){toast(String((e&&e.message)||e))}).then(function(){btn.disabled=false});
   }
   /* 제품코드·PLU·제품명·담당 엑셀 일괄 반영
-     첫 시트 1행 제목으로 칸 찾기(제품코드|코드 · PLU · 제품명|품명 · 담당), 제목이 없으면 A=제품코드 B=PLU C=제품명 D=담당.
+     첫 시트 1행 제목으로 칸 찾기(제품코드|코드 · PLU|수입상품코드 · 제품명|품명 · 담당), 제목이 없으면 A=제품코드 B=PLU C=제품명 D=담당.
      빈칸은 기존 값 유지. 미리보기(반영·새 제품·담당 변경·건너뜀) 확인 후 저장, 새 제품코드는 그 담당 제품들 맨 뒤에 정렬 순서로 추가 */
   var CODE_RE=/^[A-Za-z0-9][A-Za-z0-9\-_.]{0,39}$/;
   function readExtraExcel(file){
@@ -307,7 +307,7 @@
       var head=(aoa[0]||[]).map(function(x){return String(x).replace(/\s+/g,'')}),col={code:-1,plu:-1,name:-1,mgr:-1};
       head.forEach(function(h,i){
         if(col.code<0&&/제품코드|^코드$|^CODE$/i.test(h))col.code=i;
-        else if(col.plu<0&&/^PLU/i.test(h))col.plu=i;
+        else if(col.plu<0&&/^PLU|^수입상품코드$/i.test(h))col.plu=i; // 수입팀 파일의 "수입상품코드"도 PLU
         else if(col.name<0&&/제품명|품명|^NAME$/i.test(h))col.name=i;
         else if(col.mgr<0&&/담당/.test(h))col.mgr=i;
       });
