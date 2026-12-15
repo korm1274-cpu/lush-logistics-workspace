@@ -210,7 +210,7 @@
     out.push([r.plu,r.code,r.kind==='GIFT'?r.name+' (GIFT)':r.name,r.lot,r.date,r.qty==null?'':r.qty,r.batch.label]);
     if(r.kind==='GIFT')(r.items||[]).forEach(function(x){var inf=infoOf(x);out.push([x.plu,inf.code,'└ '+x.name,x.lot,x.date,'',r.batch.label])});
   });return out}
-  /* 인쇄(A4 가로): 열은 제품코드 | 제품명 | LOT번호 | 제조일자 | 확인(빈칸, 뺐는지 손으로 체크). GIFT는 GIFT 한 줄만(구성품 줄은 인쇄하지 않음)
+  /* 인쇄(A4 가로): 열은 제품코드 | 제품명 | LOT번호 | 제조일자 | 확인(빈칸, 뺐는지 손으로 체크). GIFT는 GIFT 줄(굵게) 아래에 구성품 줄(└ 들여쓰기, 입고수량 비움)도 함께
      - [인쇄]: 지금 보이는 목록(차수·단품/GIFT·검색·담당자 탭·정렬 순서)
      - [전체 인쇄]: '전체 담당'일 때만 보임. 고른 차수의 모든 제품(검색·단품/GIFT 무시)을 담당자별로 페이지를 나눠서(담당자 탭 순서, '담당자 없음'은 맨 뒤)
      담당자 이름: 정보보안팀 승인에 따른 정책 재설정(2026-11-27)으로 '품질리스트 사내 인쇄물'에 한해 페이지 나눔·페이지 제목 표시만 허용.
@@ -240,11 +240,16 @@
     var title=sections.length===1?sections[0].title:baseTitle(current())+' · 담당자별';
     var td=function(x,c){return '<td'+(c?' class="'+c+'"':'')+'>'+esc(x==null?'':x)+'</td>'};
     var page=function(s){
-      var rows=s.list.map(function(r){return{code:r.code,name:r.kind==='GIFT'?r.name+' (GIFT)':r.name,lot:r.lot,date:r.date,qty:r.qty==null||r.qty===''?'':fmt(r.qty),gift:r.kind==='GIFT'}});
+      // GIFT 줄 바로 아래에 구성품 줄(제품코드·└ 구성품명·LOT·제조일자, 입고수량 비움) — 담당자 이름은 넣지 않음
+      var rows=[];
+      s.list.forEach(function(r){
+        rows.push({code:r.code,name:r.kind==='GIFT'?r.name+' (GIFT)':r.name,lot:r.lot,date:r.date,qty:r.qty==null||r.qty===''?'':fmt(r.qty),gift:r.kind==='GIFT'});
+        if(r.kind==='GIFT')(r.items||[]).forEach(function(x){rows.push({code:infoOf(x).code,name:'└ '+(x.name||''),lot:x.lot,date:x.date,qty:'',sub:true})});
+      });
       return '<div class="page"><h1>'+esc(s.title)+'</h1><p class="info">'+esc(s.info+when)+'</p>'+
         '<table><colgroup><col style="width:14%"><col style="width:38%"><col style="width:18%"><col style="width:12%"><col style="width:8%"><col style="width:10%"></colgroup>'+
         '<thead><tr><th>제품코드</th><th>제품명</th><th>LOT번호</th><th>제조일자</th><th>입고수량</th><th>확인</th></tr></thead><tbody>'+
-        rows.map(function(r){return '<tr'+(r.gift?' class="g"':'')+'>'+td(r.code,'c')+td(r.name,'nm')+td(r.lot,'c')+td(r.date,'d')+td(r.qty,'d')+'<td class="ck"></td></tr>'}).join('')+
+        rows.map(function(r){return '<tr'+(r.gift?' class="g"':r.sub?' class="s"':'')+'>'+td(r.code,'c')+td(r.name,'nm')+td(r.lot,'c')+td(r.date,'d')+td(r.qty,'d')+'<td class="ck"></td></tr>'}).join('')+
         '</tbody></table></div>';
     };
     var html='<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+
