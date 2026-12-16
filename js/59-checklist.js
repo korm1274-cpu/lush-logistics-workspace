@@ -572,8 +572,8 @@
     printDoc(base+' · 담당자별 전체 인쇄',sections);
   }
   /* [완팔렛 인쇄](Pallet 조회): 고른 차수 하나의 전체 제품(위 필터와 상관없이)에서 REF·Pallet별로 묶어
-     안의 모든 제품 담당자가 같은 값 하나(SPA 포함)인 Pallet만 → REF 오름차순 · Pallet 오름차순, A4 세로, 팔렛 한 줄씩 열: REF넘버 | 팔렛 | 담당자(REF가 바뀔 때마다 채우기 번갈아)
-     - 담당자 빈 제품이 있거나 한 제품에 담당자가 여럿('A / B')이면 완팔렛 아님. 케이스 번호 없는 상세는 팔렛 수에서 제외
+     안의 모든 제품 담당자가 같은 값 하나(SPA 포함)이거나 모두 '담당자 없음'인 Pallet만 → REF 오름차순 · Pallet 오름차순, A4 세로, 팔렛 한 줄씩 열: REF넘버 | 팔렛 | 담당자(REF가 바뀔 때마다 채우기 번갈아)
+     - 담당자 이름과 빈 칸이 섞이거나 한 제품에 담당자가 여럿('A / B')이면 완팔렛 아님(모두 빈 칸이면 '담당자 없음' 완팔렛). 케이스 번호 없는 상세는 팔렛 수에서 제외
      담당자 이름: 정보보안팀 승인에 따른 정책 재설정(2026-12-01)으로 '입고리스트 Pallet 조회 [완팔렛 인쇄] 사내 인쇄물'에 한해 브라우저 안에서 계산·표시.
      서버 저장·전송·복사·엑셀에는 넣지 않음 */
   function fullPallets(v){
@@ -582,10 +582,13 @@
       if(x.cs==='(Pallet 없음)')return;
       var k=x.ref+'|'+x.cs;if(!groups[k]){groups[k]={ref:x.ref,cs:x.cs,items:[]};order.push(k)}groups[k].items.push(x);
     });
+    // 완팔렛: 안의 모든 제품 담당자가 같은 이름 1명, 또는 모두 '담당자 없음'(2026-12-16 추가 — 이름 정보는 늘지 않음)
+    //   담당자 이름과 '담당자 없음'이 섞이거나, 한 제품에 담당자가 여럿('A / B')이면 제외
     var full=order.map(function(k){return groups[k]}).filter(function(g){
-      var ms=uniq(g.items.map(function(x){return String(x.mgr||'').trim()}));
-      return ms.length===1&&g.items.every(function(x){return String(x.mgr||'').trim()})&&!/\s\/\s/.test(ms[0]);
-    }).map(function(g){return{ref:g.ref,cs:g.cs,mgr:String(g.items[0].mgr).trim()}});
+      var ms=g.items.map(function(x){return String(x.mgr||'').trim()}),one=uniq(ms);
+      if(ms.every(function(m){return !m}))return true; // 모두 담당자 없음
+      return one.length===1&&ms.every(function(m){return m})&&!/\s\/\s/.test(one[0]);
+    }).map(function(g){var m=String(g.items[0].mgr||'').trim();return{ref:g.ref,cs:g.cs,mgr:m||'담당자 없음'}});
     full.sort(function(a,b){return nat(a.ref,b.ref)||nat(a.cs,b.cs)});
     return{total:order.length,full:full};
   }
@@ -593,7 +596,7 @@
     var v=lastView;if(!v||!(v.all||[]).length){toast('인쇄할 목록이 없습니다.');return}
     if(!v.batch){toast('위에서 차수를 하나 골라 주세요.');return}
     var r=fullPallets(v);
-    if(!r.full.length){toast(r.total?'완팔렛(담당자 1명인 팔렛)이 없습니다.':'팔렛 상세(REF·케이스)가 없습니다.');return}
+    if(!r.full.length){toast(r.total?'완팔렛(담당자 1명 또는 모두 담당자 없음인 팔렛)이 없습니다.':'팔렛 상세(REF·케이스)가 없습니다.');return}
     // 팔렛 하나 = 한 줄. REF가 바뀔 때마다 채우기 없음 ↔ 연한 회색 번갈아
     var rows=[],prev=null,band=0;
     r.full.forEach(function(g){
@@ -601,7 +604,7 @@
       var row=[{c:g.ref,b:1},{c:g.cs,b:1},{c:g.mgr}];if(band)row.cls='z';rows.push(row);
     });
     var title=v.batch.label+' '+fmt(r.total)+'팔렛 입고 중 완팔렛 '+fmt(r.full.length)+'팔렛';
-    var info=(isDay(v.batch.eta)?'입고 예정일 '+v.batch.eta+' · ':'')+'담당자(SPA 포함) 1명인 팔렛 · REF·팔렛 오름차순 · '+printDate();
+    var info=(isDay(v.batch.eta)?'입고 예정일 '+v.batch.eta+' · ':'')+'담당자(SPA 포함) 1명인 팔렛 + 모두 담당자 없음인 팔렛 · REF·팔렛 오름차순 · '+printDate();
     printDoc(title,[{title:title,info:info,head:['REF넘버','팔렛','담당자'],rows:rows}],{portrait:true,big:true});
   }
   // 품질 불일치 목록 → 엑셀(수입팀 리스트 수정 요청용): 차수 · 구분 · PLU · 품명 · 품질 LOT/제조일자 · 사유 · 입고리스트 LOT/제조일자
