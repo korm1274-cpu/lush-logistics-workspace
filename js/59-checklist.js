@@ -10,6 +10,10 @@
   var API='/api/team-data?part=checklists',MASTER_API='/api/team-data?part=plu-master',QUALITY_API='/api/team-data?part=quality-lists';
   var $=function(id){return document.getElementById(id)};
   var batches=[],master=null,overrides={},quality={},sheetFilter='',mgrFilter='',colFilter='',qOnly=false,busy=false,open={},qOpen={},missOpen=false,lastView=null,colChoices=[];
+  // 담당자 여러 명 선택(Ctrl·Cmd+클릭) — 정책 재설정 2026-12-18(정보보안팀 승인, 문서번호 01): 브라우저 안 목록 거르기·인쇄 제목에 선택 이름 표시만 허용, 복사·엑셀은 선택한 제품 줄만(담당자 이름 없음)
+  var mgrSel=[];
+  function mgrPass(name){return !mgrSel.length||mgrSel.indexOf(name)>=0}
+  function mgrPick(k,multi){if(!k){mgrSel=[]}else if(multi){var i=mgrSel.indexOf(k);if(i>=0)mgrSel.splice(i,1);else mgrSel.push(k)}else{mgrSel=[k]}mgrFilter=mgrSel.join(' · ')}
   var sumMode=false; // 여러 차수를 볼 때 [제품별 합계]: 제품 한 줄에 합계 수량·입고 횟수·입고일
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function fmt(n){return (Number(n)||0).toLocaleString('ko-KR')}
@@ -180,7 +184,7 @@
   }
   function openCal(){var pop=$('ckCal');if(!pop)return;calMonth='';calStart='';buildCal();pop.hidden=false;$('ckDateBtn').setAttribute('aria-expanded','true')}
   function closeCal(){calStart='';var pop=$('ckCal');if(pop&&!pop.hidden){pop.hidden=true;$('ckDateBtn').setAttribute('aria-expanded','false')}}
-  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
+  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrSel=[];mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
   function pickDay(key){
     if(!calStart){calStart=key;setDate(key,true);return} // 첫 번째: 그날 하루, 달력은 열어 둠
     var a=calStart<key?calStart:key,b=calStart<key?key:calStart;
@@ -234,7 +238,7 @@
     // 매장 목록(수량이 있는 매장만, 파일 칸 순서)
     var order=[];sel.forEach(function(x){(x.cols||[]).forEach(function(k){if(order.indexOf(k)<0)order.push(k)})});
     // TOTAL ▾ 매장 목록: 주문·담당자·품질 대상·검색 필터가 걸린 제품에 수량이 있는 매장만(담당자를 고르면 그 담당자가 보낼 매장만)
-    var choiceBase=qAll.filter(function(r){return (!sheetFilter||r.sheet===sheetFilter)&&(!mgrFilter||(r.mgr||'담당자 없음')===mgrFilter)&&(!qOnly||r.q)});
+    var choiceBase=qAll.filter(function(r){return (!sheetFilter||r.sheet===sheetFilter)&&mgrPass(r.mgr||'담당자 없음')&&(!qOnly||r.q)});
     colChoices=order.filter(function(k){return choiceBase.some(function(r){return r.values&&r.values[k]})});
     if(colFilter&&colChoices.indexOf(colFilter)<0)colFilter='';
     var sheets=multi?[]:(b.sheets||[]),sc={};qAll.forEach(function(r){sc[r.sheet]=(sc[r.sheet]||0)+1});
@@ -244,13 +248,13 @@
     var mgrName=function(r){return r.mgr||'담당자 없음'},mc={};inSheet.forEach(function(r){var k=mgrName(r);mc[k]=(mc[k]||0)+1});
     var mk=Object.keys(mc).sort(function(a,c){return (a==='담당자 없음')-(c==='담당자 없음')||mc[c]-mc[a]||a.localeCompare(c)});
     if(PO){var mk2=PO.sortMgrKeys(mk,inSheet,mgrName,function(r){return r.code},mc);if(mk2)mk=mk2} // 순서표에서 각 담당자 제품이 처음 나오는 순
-    if(mgrFilter&&!mc[mgrFilter])mgrFilter='';
+    mgrSel=mgrSel.filter(function(k){return mc[k]});mgrFilter=mgrSel.join(' · ');
     // [전체 인쇄]는 '전체 담당'일 때만(특정 담당자 탭에서는 [인쇄]로 그 담당자만)
     if($('ckPrintAll'))$('ckPrintAll').hidden=!!mgrFilter;
     var qCount=inSheet.reduce(function(s,r){return s+(r.qn||0)},0);
-    $('ckMgrs').innerHTML='<button type="button" class="ck-chip'+(mgrFilter?'':' on')+'" data-ck-mgr="">전체 담당 <em>'+inSheet.length+'</em></button>'+mk.map(function(k){return '<button type="button" class="ck-chip'+(mgrFilter===k?' on':'')+(k==='담당자 없음'?' none':'')+'" data-ck-mgr="'+esc(k)+'">'+esc(k)+' <em>'+mc[k]+'</em></button>'}).join('')+
+    $('ckMgrs').innerHTML='<button type="button" class="ck-chip'+(mgrFilter?'':' on')+'" data-ck-mgr="">전체 담당 <em>'+inSheet.length+'</em></button>'+mk.map(function(k){return '<button type="button" class="ck-chip'+(mgrSel.indexOf(k)>=0?' on':'')+(k==='담당자 없음'?' none':'')+'" data-ck-mgr="'+esc(k)+'" title="Ctrl(맥은 Cmd)+클릭으로 여러 명 선택">'+esc(k)+' <em>'+mc[k]+'</em></button>'}).join('')+
       '<button type="button" class="ck-chip ck-qchip'+(qOnly?' on':'')+(qCount?'':' zero')+'" data-ck-qonly>품질 대상만 <em>'+qCount+'</em></button>';
-    var list=inSheet.filter(function(r){return (!mgrFilter||mgrName(r)===mgrFilter)&&(!qOnly||r.q)});
+    var list=inSheet.filter(function(r){return mgrPass(mgrName(r))&&(!qOnly||r.q)});
     var cols=colFilter?[]:colChoices.filter(function(k){return list.some(function(r){return r.values&&r.values[k]})});
     lastView={list:list,all:all,batch:b,batches:sel,cols:cols,q:q,qr:qr,qname:linked.join(' · ')};
     renderPallet(list,multi);
@@ -637,7 +641,7 @@
   function init(){
     document.querySelectorAll('.ckUploadFile').forEach(function(inp){inp.addEventListener('change',function(){var f=inp.files&&inp.files[0];if(!f)return;if(!canEdit()){toast('게스트는 업로드할 수 없습니다.');inp.value='';return}upload(f,inp)})});
     var view=$('checklistView');if(!view)return;
-    $('ckBatch').addEventListener('change',function(){sheetFilter='';mgrFilter='';palFocus=null;if($('ckPallet'))$('ckPallet').open=false;var w=$('ckList').querySelector('.ck-table-wrap');if(w)w.scrollTop=0;$('ckDelete').hidden=!(isAdmin()&&current());render()});
+    $('ckBatch').addEventListener('change',function(){sheetFilter='';mgrSel=[];mgrFilter='';palFocus=null;if($('ckPallet'))$('ckPallet').open=false;var w=$('ckList').querySelector('.ck-table-wrap');if(w)w.scrollTop=0;$('ckDelete').hidden=!(isAdmin()&&current());render()});
     // 입고일 달력
     $('ckDateBtn').addEventListener('click',function(){var pop=$('ckCal');if(pop.hidden)openCal();else closeCal()});
     $('ckCal').addEventListener('mouseover',function(e){var d=e.target.closest('[data-cal-day]');var info=$('ckCalInfo'),r=dateRange();if(info)info.innerHTML=calInfo(d?d.getAttribute('data-cal-day'):(calStart?'':(r&&r.s===r.e?r.s:'')))});
@@ -661,7 +665,7 @@
     $('ckSheets').addEventListener('click',function(e){var c=e.target.closest('[data-ck-sheet]');if(!c)return;sheetFilter=c.getAttribute('data-ck-sheet');render()});
     $('ckMgrs').addEventListener('click',function(e){
       if(e.target.closest('[data-ck-qonly]')){qOnly=!qOnly;render();return}
-      var c=e.target.closest('[data-ck-mgr]');if(!c)return;mgrFilter=c.getAttribute('data-ck-mgr');render();
+      var c=e.target.closest('[data-ck-mgr]');if(!c)return;mgrPick(c.getAttribute('data-ck-mgr'),e.ctrlKey||e.metaKey);render();
     });
     $('ckList').addEventListener('click',function(e){if(e.target.closest('[data-ck-miss-toggle]')){missOpen=!missOpen;render();return}var qb=e.target.closest('[data-ck-q]');if(qb){var qk=qb.getAttribute('data-ck-q');qOpen[qk]=!qOpen[qk];render();return}var pl=e.target.closest('[data-ck-pal]');if(pl){var row=(lastView.list||[]).find(function(x){return x.key===pl.getAttribute('data-ck-pal')});if(row){var i=pl.getAttribute('data-ck-pal-i');focusPallet(row,i!=null?(row.details||[])[+i]:null)}return}var ed=e.target.closest('[data-ck-mgr-edit]');if(ed){editMgr(ed);return}var t=e.target.closest('[data-ck-open]');if(!t)return;var k=t.getAttribute('data-ck-open');open[k]=!open[k];render()});
     // Pallet 조회(맨 아래): REF·검색·복사·엑셀·완팔렛 인쇄

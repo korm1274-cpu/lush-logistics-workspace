@@ -10,6 +10,10 @@
   var API='/api/team-data?part=quality-lists',MASTER_API='/api/team-data?part=plu-master';
   var $=function(id){return document.getElementById(id)};
   var batches=[],master=null,kindFilter='',mgrFilter='',busy=false,open={},lastView=null;
+  // 담당자 여러 명 선택(Ctrl·Cmd+클릭) — 정책 재설정 2026-12-18(정보보안팀 승인, 문서번호 01): 브라우저 안 목록 거르기·인쇄 제목에 선택 이름 표시만 허용, 복사·엑셀은 선택한 제품 줄만(담당자 이름 없음)
+  var mgrSel=[];
+  function mgrPass(name){return !mgrSel.length||mgrSel.indexOf(name)>=0}
+  function mgrPick(k,multi){if(!k){mgrSel=[]}else if(multi){var i=mgrSel.indexOf(k);if(i>=0)mgrSel.splice(i,1);else mgrSel.push(k)}else{mgrSel=[k]}mgrFilter=mgrSel.join(' · ')}
   function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
   function fmt(n){return (Number(n)||0).toLocaleString('ko-KR')}
   function toast(m){if(typeof window.toastMsg==='function')window.toastMsg(m);else alert(m)}
@@ -139,10 +143,10 @@
     // 제품 정렬 순서(제품코드 순서표)가 있으면 담당자 탭은 각 담당자 제품이 순서표에서 처음 나오는 순
     var PO=window.LushProductOrder;
     if(PO){var mk2=PO.sortMgrKeys(mgrKeys,inKind,mgrName,function(r){return r.code},mgrs);if(mk2)mgrKeys=mk2}
-    if(mgrFilter&&!mgrs[mgrFilter])mgrFilter='';
+    mgrSel=mgrSel.filter(function(k){return mgrs[k]});mgrFilter=mgrSel.join(' · ');
     $('qlKinds').innerHTML=[['','전체'],['단품','단품'],['GIFT','GIFT']].map(function(k){return '<button type="button" class="ql-chip'+(kindFilter===k[0]?' on':'')+(kinds[k[0]]?'':' zero')+'" data-ql-kind="'+k[0]+'">'+k[1]+' <em>'+kinds[k[0]]+'</em></button>'}).join('');
-    $('qlMgrs').innerHTML='<button type="button" class="ql-chip'+(mgrFilter?'':' on')+'" data-ql-mgr="">전체 담당 <em>'+inKind.length+'</em></button>'+mgrKeys.map(function(k){return '<button type="button" class="ql-chip'+(mgrFilter===k?' on':'')+(k==='담당자 없음'?' none':'')+'" data-ql-mgr="'+esc(k)+'">'+esc(k)+' <em>'+mgrs[k]+'</em></button>'}).join('');
-    var list=inKind.filter(function(r){return !mgrFilter||mgrName(r)===mgrFilter});
+    $('qlMgrs').innerHTML='<button type="button" class="ql-chip'+(mgrFilter?'':' on')+'" data-ql-mgr="">전체 담당 <em>'+inKind.length+'</em></button>'+mgrKeys.map(function(k){return '<button type="button" class="ql-chip'+(mgrSel.indexOf(k)>=0?' on':'')+(k==='담당자 없음'?' none':'')+'" data-ql-mgr="'+esc(k)+'" title="Ctrl(맥은 Cmd)+클릭으로 여러 명 선택">'+esc(k)+' <em>'+mgrs[k]+'</em></button>'}).join('');
+    var list=inKind.filter(function(r){return mgrPass(mgrName(r))});
     if(PO)list=PO.sortRows(list,function(r){return r.code}); // 순서표에 없는 제품은 맨 아래(GIFT 구성품은 GIFT 줄 아래 그대로)
     var b=current();
     lastView={list:list,batch:b,q:q};
@@ -325,8 +329,8 @@
     $('qlExport').addEventListener('click',exportExcel);
     if($('qlPrint'))$('qlPrint').addEventListener('click',printList);
     if($('qlPrintAll'))$('qlPrintAll').addEventListener('click',printAll);
-    $('qlKinds').addEventListener('click',function(e){var c=e.target.closest('[data-ql-kind]');if(!c)return;kindFilter=c.getAttribute('data-ql-kind');mgrFilter='';render()});
-    $('qlMgrs').addEventListener('click',function(e){var c=e.target.closest('[data-ql-mgr]');if(!c)return;mgrFilter=c.getAttribute('data-ql-mgr');render()});
+    $('qlKinds').addEventListener('click',function(e){var c=e.target.closest('[data-ql-kind]');if(!c)return;kindFilter=c.getAttribute('data-ql-kind');mgrSel=[];mgrFilter='';render()});
+    $('qlMgrs').addEventListener('click',function(e){var c=e.target.closest('[data-ql-mgr]');if(!c)return;mgrPick(c.getAttribute('data-ql-mgr'),e.ctrlKey||e.metaKey);render()});
     $('qlList').addEventListener('click',function(e){var ed=e.target.closest('[data-ql-mgr-edit]');if(ed){editMgr(ed);return}var t=e.target.closest('[data-ql-open]');if(!t)return;var k=t.getAttribute('data-ql-open');open[k]=!open[k];render()});
     // 화면이 새로 열릴 때마다 새로 받기
     var was=false;
