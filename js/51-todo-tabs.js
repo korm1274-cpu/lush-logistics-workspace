@@ -1,6 +1,6 @@
 /* 제품 확보 등록·공지 등록: 탭 없이 등록칸 + 목록 한 화면(카드 목록 꾸미기)
    - 제품 확보 목록은 기본 미완료만, [전체]를 누르면 완료 건까지
-   - [전체] 보기는 월별로 묶음(입고요청일 기준, 없으면 등록일 · 최근 달이 위 · 달 머리줄을 눌러 접기)
+   - [전체] 보기는 월별로 묶음(입고요청일 기준, 없으면 등록일 · 최근 달이 위 · 달 머리줄을 눌러 접기), 위쪽 월 선택 목록으로 한 달만 보기
    - 화면에 [목록] [등록] 탭(data-td-tab)이 있으면 탭 전환도 지원(지금은 두 화면 모두 탭 없음) */
 (function(){
   var $=function(id){return document.getElementById(id)};
@@ -11,7 +11,7 @@
   function setup(s){
     var view=$(s.view);if(!view)return;
     var hasTabs=!!view.querySelector('[data-td-tab]');
-    var showAll=false,mo=null,folded={};
+    var showAll=false,mo=null,folded={},pickMonth=null; // pickMonth: null=전체 월, ''=날짜 없음, 'YYYY-MM'
     function showTab(t){
       if(!hasTabs)return;
       view.querySelectorAll('[data-td-tab]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-td-tab')===t)});
@@ -33,7 +33,7 @@
         if(s.decorate)s.decorate(tr);
         if(s.filter){var hide=!showAll&&tr.classList.contains('td-done');tr.classList.toggle('td-filtered',hide);if(!hide)shown++}
       });
-      if(s.month&&list.length)monthGroup(body,list);
+      if(s.month){var ms=monthSel();if(ms)ms.hidden=!showAll||!list.length;if(list.length)monthGroup(body,list)}
       if(s.filter){var none=view.querySelector('.td-none');if(none)none.hidden=!(rows&&!shown)}
       if(mo)mo.observe(body,{childList:true});
     }
@@ -44,19 +44,40 @@
     }
     function monthGroup(body,list){
       list.sort(function(a,b){return Number(a.getAttribute('data-td-i'))-Number(b.getAttribute('data-td-i'))});
-      list.forEach(function(tr){tr.classList.remove('td-mfold')});
+      list.forEach(function(tr){tr.classList.remove('td-mfold','td-mout')});
       if(!showAll){list.forEach(function(tr){body.appendChild(tr)});return}
       var groups={},keys=[];
       list.forEach(function(tr){var k=monthKey(tr);if(!groups[k]){groups[k]=[];keys.push(k)}groups[k].push(tr)});
       keys.sort(function(a,b){return !a?1:!b?-1:a<b?1:a>b?-1:0});
+      // 위쪽 월 선택 목록: 실제 있는 달만, 고른 달이 없어지면 '전체 월'로
+      if(pickMonth!==null&&!groups.hasOwnProperty(pickMonth))pickMonth=null;
+      var ms=monthSel();
+      if(ms){
+        ms.innerHTML='';
+        var o0=document.createElement('option');o0.value='*';o0.textContent='전체 월 ('+list.length+')';ms.appendChild(o0);
+        keys.forEach(function(k){var o=document.createElement('option');o.value=k||'none';o.textContent=monthLabel(k)+' ('+groups[k].length+')';ms.appendChild(o)});
+        ms.value=pickMonth===null?'*':(pickMonth||'none');
+      }
       keys.forEach(function(k){
-        var g=groups[k],done=g.filter(function(tr){return tr.classList.contains('td-done')}).length,fold=!!folded[k];
-        var h=document.createElement('tr');h.className='td-month'+(fold?' fold':'');h.setAttribute('data-td-month',k);
+        var g=groups[k],done=g.filter(function(tr){return tr.classList.contains('td-done')}).length,fold=!!folded[k],out=pickMonth!==null&&k!==pickMonth;
+        var h=document.createElement('tr');h.className='td-month'+(fold?' fold':'')+(out?' td-mout':'');h.setAttribute('data-td-month',k);
         var td=document.createElement('td');
-        td.textContent=(fold?'▸ ':'▾ ')+(k?k.slice(0,4)+'년 '+Number(k.slice(5))+'월':'날짜 없음')+' · '+g.length+'건 (완료 '+done+(g.length-done?' · 미완료 '+(g.length-done):'')+')';
+        td.textContent=(fold?'▸ ':'▾ ')+monthLabel(k)+' · '+g.length+'건 (완료 '+done+(g.length-done?' · 미완료 '+(g.length-done):'')+')';
         h.title='눌러서 이 달 접기·펼치기';h.appendChild(td);body.appendChild(h);
-        g.forEach(function(tr){tr.classList.toggle('td-mfold',fold);body.appendChild(tr)});
+        g.forEach(function(tr){tr.classList.toggle('td-mfold',fold);tr.classList.toggle('td-mout',out);body.appendChild(tr)});
       });
+    }
+    function monthLabel(k){return k?k.slice(0,4)+'년 '+Number(k.slice(5))+'월':'날짜 없음'}
+    // 월 선택 목록: [미완료][전체] 버튼 왼쪽에 한 번만 만들기([전체] 보기에서만 보임)
+    function monthSel(){
+      var ms=view.querySelector('.td-month-pick');if(ms)return ms;
+      var f=view.querySelector('.td-filter');if(!f||!f.parentNode)return null;
+      var wrap=document.createElement('div');wrap.className='td-tools';
+      f.parentNode.insertBefore(wrap,f);
+      ms=document.createElement('select');ms.className='td-month-pick';ms.setAttribute('aria-label','월 선택');ms.hidden=true;
+      ms.addEventListener('change',function(){var v=ms.value;pickMonth=v==='*'?null:v==='none'?'':v;decorate()});
+      wrap.appendChild(ms);wrap.appendChild(f);
+      return ms;
     }
     function count(){
       var el=view.querySelector('.td-count');if(!el)return;
