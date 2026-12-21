@@ -1393,6 +1393,7 @@ window.ensureChart=function(){
             <div class="request-filter-row">
               <select id="requestManagerTypeFilter"><option value="">전체 구분</option><option value="bulk">대량 주문</option><option value="traffic">트래픽</option><option value="hq">본사 출고</option><option value="nozzle">노즐/비닐</option></select>
               <select id="requestManagerStatusFilter"><option value="">전체 상태</option><option value="미처리">미처리</option><option value="처리완료">처리완료</option></select>
+              <select id="requestManagerMonthFilter" aria-label="등록 월 선택" title="등록일 기준(등록일이 없는 예전 요청은 요청일 기준)"><option value="">전체 월</option></select>
               <input id="requestManagerSearch" placeholder="매장명 / 특이사항 검색">
             </div>
             <div class="request-manager-list-head" style="display:grid;grid-template-columns:120px minmax(0,1fr) 90px 90px 130px;gap:10px;align-items:center"><span>요청일자</span><span>매장명</span><span>구분</span><span>처리상태</span><span>관리</span></div>

@@ -21,6 +21,8 @@
     var byType={};TYPES.forEach(function(t){byType[t[0]]=[]});
     all.forEach(function(r){(byType[r.type]||(byType[r.type]=[])).push(r)});
     Object.keys(byType).forEach(function(k){byType[k].sort(function(a,b){var A=(a.requestDates||[]).slice().sort()[0]||'',B=(b.requestDates||[]).slice().sort()[0]||'';return A<B?-1:A>B?1:0})});
+    // 대량 주문 칸: 먼저 등록한 요청이 위(등록일 없는 예전 요청은 맨 아래, 그 안에서는 요청일 순 유지)
+    if(byType.bulk){var bi=byType.bulk.map(function(r,i){var t=Date.parse(r&&r.createdAt||'');return{r:r,i:i,t:isNaN(t)?null:t}});bi.sort(function(x,y){return x.t===null&&y.t===null?x.i-y.i:x.t===null?1:y.t===null?-1:x.t-y.t||x.i-y.i});byType.bulk=bi.map(function(x){return x.r})}
     var c=document.getElementById('rqTabPendingCount');if(c)c.textContent=all.length?String(all.length):'';
     var sum=document.getElementById('rqPendingSummary');
     if(sum)sum.innerHTML='<button type="button" data-rq-filter="" class="'+(filter===''?'on':'')+'">전체<b>'+all.length+'</b></button>'+TYPES.map(function(t){return '<button type="button" data-rq-filter="'+t[0]+'" class="'+(filter===t[0]?'on':'')+'">'+t[2]+'<b>'+byType[t[0]].length+'</b></button>'}).join('');
