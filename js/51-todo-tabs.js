@@ -1,16 +1,17 @@
 /* 제품 확보 등록·공지 등록: 탭 없이 등록칸 + 목록 한 화면(카드 목록 꾸미기)
    - 제품 확보 목록은 기본 미완료만, [전체]를 누르면 완료 건까지
+   - [전체] 보기는 월별로 묶음(입고요청일 기준, 없으면 등록일 · 최근 달이 위 · 달 머리줄을 눌러 접기)
    - 화면에 [목록] [등록] 탭(data-td-tab)이 있으면 탭 전환도 지원(지금은 두 화면 모두 탭 없음) */
 (function(){
   var $=function(id){return document.getElementById(id)};
   var SETUPS=[
-    {view:'todoManagerView',key:'lush-v51-todos',body:'todoMgrBody',add:'todoMgrAdd',cancel:'todoMgrCancel',input:'todoMgrContent',edit:'[data-todo-edit]',filter:true,count:function(a){return a.filter(function(x){return x&&!x.done}).length},meta:[1,2],decorate:function(tr){var b=tr.querySelector('[data-todo-toggle]');tr.classList.toggle('td-done',!!b&&b.textContent.trim()==='완료');var d=tr.children[1];if(d)d.classList.toggle('td-hide',d.textContent.trim()==='-'||!d.textContent.trim())}},
+    {view:'todoManagerView',key:'lush-v51-todos',body:'todoMgrBody',add:'todoMgrAdd',cancel:'todoMgrCancel',input:'todoMgrContent',edit:'[data-todo-edit]',filter:true,month:true,count:function(a){return a.filter(function(x){return x&&!x.done}).length},meta:[1,2],decorate:function(tr){var b=tr.querySelector('[data-todo-toggle]');tr.classList.toggle('td-done',!!b&&b.textContent.trim()==='완료');var d=tr.children[1];if(d)d.classList.toggle('td-hide',d.textContent.trim()==='-'||!d.textContent.trim())}},
     {view:'noticeManagerView',key:'lush-v51-notices',body:'noticeMgrBody',add:'noticeMgrAdd',cancel:'noticeMgrCancel',input:'noticeMgrTitle',edit:'[data-notice-edit]',count:function(a){return a.filter(Boolean).length},meta:[1,3]}
   ];
   function setup(s){
     var view=$(s.view);if(!view)return;
     var hasTabs=!!view.querySelector('[data-td-tab]');
-    var showAll=false;
+    var showAll=false,mo=null,folded={};
     function showTab(t){
       if(!hasTabs)return;
       view.querySelectorAll('[data-td-tab]').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-td-tab')===t)});
@@ -20,15 +21,42 @@
     // 카드 목록 꾸미기: 날짜·작성자 칸은 작은 칩, 완료된 제품 확보 건은 흐리게(기본 보기에서는 숨김)
     function decorate(){
       var body=$(s.body);if(!body)return;
-      var shown=0,rows=0;
+      if(mo)mo.disconnect(); // 아래 줄 재배치가 다시 decorate를 부르지 않게
+      body.querySelectorAll(':scope>tr.td-month').forEach(function(tr){tr.remove()});
+      var shown=0,rows=0,list=[];
       body.querySelectorAll(':scope>tr').forEach(function(tr){
         if(tr.querySelector('td[colspan]'))return;
         rows++;
+        if(!tr.hasAttribute('data-td-i'))tr.setAttribute('data-td-i',String(list.length)); // 원래(정렬된) 순서 기억
+        list.push(tr);
         (s.meta||[]).forEach(function(i){var td=tr.children[i-1];if(td)td.classList.add('td-meta')});
         if(s.decorate)s.decorate(tr);
         if(s.filter){var hide=!showAll&&tr.classList.contains('td-done');tr.classList.toggle('td-filtered',hide);if(!hide)shown++}
       });
+      if(s.month&&list.length)monthGroup(body,list);
       if(s.filter){var none=view.querySelector('.td-none');if(none)none.hidden=!(rows&&!shown)}
+      if(mo)mo.observe(body,{childList:true});
+    }
+    // [전체] 보기: 월별로 묶기(입고요청일 기준, 없으면 등록일). 최근 달이 위, 달 안에서는 원래 정렬 그대로
+    function monthKey(tr){
+      var m=/^(\d{4})[-.\/](\d{1,2})/.exec((tr.children[1]&&tr.children[1].textContent||'').trim())||/^(\d{4})[-.\/](\d{1,2})/.exec((tr.children[0]&&tr.children[0].textContent||'').trim());
+      return m?m[1]+'-'+('0'+m[2]).slice(-2):'';
+    }
+    function monthGroup(body,list){
+      list.sort(function(a,b){return Number(a.getAttribute('data-td-i'))-Number(b.getAttribute('data-td-i'))});
+      list.forEach(function(tr){tr.classList.remove('td-mfold')});
+      if(!showAll){list.forEach(function(tr){body.appendChild(tr)});return}
+      var groups={},keys=[];
+      list.forEach(function(tr){var k=monthKey(tr);if(!groups[k]){groups[k]=[];keys.push(k)}groups[k].push(tr)});
+      keys.sort(function(a,b){return !a?1:!b?-1:a<b?1:a>b?-1:0});
+      keys.forEach(function(k){
+        var g=groups[k],done=g.filter(function(tr){return tr.classList.contains('td-done')}).length,fold=!!folded[k];
+        var h=document.createElement('tr');h.className='td-month'+(fold?' fold':'');h.setAttribute('data-td-month',k);
+        var td=document.createElement('td');
+        td.textContent=(fold?'▸ ':'▾ ')+(k?k.slice(0,4)+'년 '+Number(k.slice(5))+'월':'날짜 없음')+' · '+g.length+'건 (완료 '+done+(g.length-done?' · 미완료 '+(g.length-done):'')+')';
+        h.title='눌러서 이 달 접기·펼치기';h.appendChild(td);body.appendChild(h);
+        g.forEach(function(tr){tr.classList.toggle('td-mfold',fold);body.appendChild(tr)});
+      });
     }
     function count(){
       var el=view.querySelector('.td-count');if(!el)return;
@@ -50,7 +78,8 @@
     var body=$(s.body);
     if(body){
       body.addEventListener('click',function(e){if(e.target.closest(s.edit))showTab('form')});
-      new MutationObserver(function(){count();decorate()}).observe(body,{childList:true});
+      body.addEventListener('click',function(e){var h=e.target.closest('tr.td-month');if(!h)return;var k=h.getAttribute('data-td-month');folded[k]=!folded[k];decorate()});
+      mo=new MutationObserver(function(){count();decorate()});mo.observe(body,{childList:true});
     }
     var add=$(s.add);
     if(add)add.addEventListener('click',function(){setTimeout(function(){var c=$(s.input);if(c&&!c.value.trim())showTab('list')},0)});
