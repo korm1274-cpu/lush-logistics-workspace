@@ -483,18 +483,18 @@
   }
   /* ===== 인쇄 =====
      공통: A4 가로, 폭 1페이지에 맞춤(넓으면 자동 축소), 제목 행 회색·페이지마다 반복
-     열: 제품코드 | 품명 | 품질 | 총 입고수량 | 매장별 수량 | 제조일자 (제품별 합계 화면이면 그 합계표)
+     열: 제품코드 | 품명 | 제조일자 | 품질 | 총 입고수량 | 매장별 수량 (제품별 합계 화면이면 그 합계표)
      - [인쇄]: 지금 보이는 목록(차수·기간·검색·주문·담당자 탭·품질 대상 필터 반영)
      - [전체 인쇄]: 고른 차수(기간이면 그 안의 전체 차수)의 모든 제품을 담당자별로 페이지를 나눠서
      담당자 이름: 정보보안팀 승인에 따른 정책 재설정(2026-11-13)으로 '입고리스트 사내 인쇄물'에 한해
      페이지 나눔·페이지 제목 표시만 허용. 텍스트 복사·엑셀 등 다른 출력에는 넣지 않음 */
   function printSection(list,multi,cols,useCol){
     var q=function(r){return useCol?qtyOf(r):(Number(r.qty)||0)};
-    var head=['제품코드','품명','품질',useCol&&colFilter?colFilter+' 수량':'총 입고수량'].concat(cols).concat(['제조일자']);
+    var head=['제품코드','품명','제조일자','품질',useCol&&colFilter?colFilter+' 수량':'총 입고수량'].concat(cols);
     var rows=list.map(function(r){
       var dts=uniq((r.details||[]).map(function(d){return d.date})).join(', ');
-      return [r.code,{name:r.name,sub:multi?r.batch.label+' · '+(isDay(r.batch.eta)?md(r.batch.eta)+' 입고':'입고일 미정'):''},r.qn?{n:r.qn}:'',{n:q(r)}]
-        .concat(cols.map(function(k){var x=r.values&&r.values[k];return x?{n:x}:''})).concat([dts]);
+      return [r.code,{name:r.name,sub:multi?r.batch.label+' · '+(isDay(r.batch.eta)?md(r.batch.eta)+' 입고':'입고일 미정'):''},dts,r.qn?{n:r.qn}:'',{n:q(r)}]
+        .concat(cols.map(function(k){var x=r.values&&r.values[k];return x?{n:x}:''}));
     });
     return{head:head,rows:rows,total:list.reduce(function(s,r){return s+q(r)},0)};
   }
