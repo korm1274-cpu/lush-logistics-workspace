@@ -104,7 +104,26 @@ async function inboundLists(req, res, user) {
 // 품질리스트(시험의뢰서 엑셀) 저장소(hash): 필드 = 차수 id(예: Q-142) → { id, batchNo, label, fileName, rows, uploadedAt, uploadedBy }
 //   rows: { kind:'단품'|'GIFT', plu, name, lot, date, qty, code(파일 제품코드), items:[GIFT 구성품 {plu,name,lot,date}] }
 //   GET / POST {action:'save', batch} / POST {action:'delete', id}(관리자만)
+//   차수 번호는 해마다 1차부터 다시 시작(2027년~): 2026년은 예전 그대로 Q-142 / C-142, 2027년부터 Q-2027-1 / C-2027-1
 const QUALITY_KEY = 'lush_quality_lists_v1';
+const BASE_YEAR = 2026;
+const kstDay = v => { const t = v ? Date.parse(v) : NaN; return new Date((isNaN(t) ? Date.now() : t) + 9 * 3600e3).toISOString().slice(0, 10); };
+// 차수의 연도: ① 파일에 적힌 연도 ② day(입고는 입고 예정일, 품질은 올린 날짜) 기준. 12월의 30차 이하는 다음 해, 1~3월의 100차 이상은 전년도
+function batchYear(no, explicit, day) {
+  const n = Number(no) || 0, thisYear = Number(kstDay().slice(0, 4));
+  const ey = Number(explicit) || 0;
+  if (ey >= BASE_YEAR && ey <= thisYear + 1) return ey;
+  let d = /^\d{4}-\d{2}-\d{2}$/.test(String(day || '')) ? String(day) : kstDay();
+  if (Number(d.slice(0, 4)) > thisYear + 1) d = kstDay(); // 잘못 적힌 먼 미래 날짜
+  let y = Number(d.slice(0, 4));
+  const m = Number(d.slice(5, 7));
+  if (m === 12 && n <= 30) y += 1; else if (m <= 3 && n >= 100) y -= 1;
+  return Math.max(y, BASE_YEAR);
+}
+const batchKey = (prefix, no, year) => prefix + '-' + (year > BASE_YEAR ? year + '-' : '') + no;
+const batchLabel = (no, year) => (year > BASE_YEAR ? year + '년 ' : '') + no + '차';
+// 드라이브 스크립트 기록은 이름의 첫 단어로 차수 겹침을 보므로 띄어쓰기 없이(2027년1차)
+const replyLabel = (label, user) => user && user.drive ? label.replace(/년 (?=\d)/, '년') : label;
 async function qualityLists(req, res, user) {
   const store = require('./_lib/auth').kv();
   const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
@@ -113,7 +132,7 @@ async function qualityLists(req, res, user) {
       const arr = await store.cmd(['HGETALL', QUALITY_KEY]) || [];
       const batches = [];
       for (let i = 0; i < arr.length; i += 2) { try { batches.push(JSON.parse(arr[i + 1])); } catch (e) { /* 깨진 항목 무시 */ } }
-      batches.sort((a, b) => (Number(b.batchNo) || 0) - (Number(a.batchNo) || 0) || String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
+      batches.sort((a, b) => (Number(b.year) || BASE_YEAR) - (Number(a.year) || BASE_YEAR) || (Number(b.batchNo) || 0) - (Number(a.batchNo) || 0) || String(b.uploadedAt || '').localeCompare(String(a.uploadedAt || '')));
       return res.status(200).json({ success: true, batches });
     }
     let body = req.body;
@@ -136,20 +155,26 @@ async function qualityLists(req, res, user) {
       const p = require('../js/quality-parse.js').parseSheets(sheets, fileName);
       if (!p.rows.length) return res.status(200).json({ success: false, error: '목록 시트((PLU) 칸이 있는 단품·GIFT 시트)를 찾지 못했습니다.' });
       if (!p.batchNo) return res.status(200).json({ success: false, error: '차수를 찾지 못했습니다. 파일명에 "142차"처럼 차수를 넣어 주세요.' });
-      body = { action: 'save', batch: { id: 'Q-' + p.batchNo, batchNo: p.batchNo, label: p.batchNo + '차', fileName, rows: p.rows, source: 'drive' } };
+      body = { action: 'save', batch: { id: 'Q-' + p.batchNo, batchNo: p.batchNo, year: p.year, label: p.batchNo + '차', fileName, rows: p.rows, source: 'drive' }, day: kstDay(clip(body.modified, 40)) }; // 예전 파일을 다시 보내도 그 해로 남게 파일 수정일 기준
     }
     if (body.action === 'save') {
       const b = body.batch || {};
-      const id = clip(b.id, 60);
+      let id = clip(b.id, 60);
       if (!/^Q-\d{1,4}(-[0-9A-Za-z가-힣_]{1,20}){0,2}$/.test(id)) return res.status(200).json({ success: false, error: '차수 정보가 올바르지 않습니다. (예: 142차 시험의뢰서.xlsx)' });
+      // 연도는 여기서 한 번만 정함(화면이 보낸 id의 번호 + 파일에 적힌 연도). 뒤에 글자가 붙은 id는 그대로
+      let year = BASE_YEAR, label = clip(b.label, 40);
+      const im = id.match(/^Q-(\d{1,4})$/);
+      if (im) { year = batchYear(im[1], b.year, body.day); id = batchKey('Q', im[1], year); label = batchLabel(im[1], year); }
+      // 화면 업로드: 같은 연도·차수가 이미 있으면 바꿀지 먼저 물어봄
+      if (body.ask && !body.replace && await store.cmd(['HEXISTS', QUALITY_KEY, id])) return res.status(200).json({ success: false, exists: true, batch: { id, label } });
       const item = r => ({ plu: clip(r.plu, 20), name: clip(r.name, 200), lot: clip(r.lot, 40), date: clip(r.date, 10) });
       const rows = (Array.isArray(b.rows) ? b.rows : []).slice(0, 5000).map(r => ({
         kind: r.kind === 'GIFT' ? 'GIFT' : '단품', ...item(r), qty: r.qty == null || r.qty === '' ? null : Number(r.qty) || 0, code: clip(r.code, 40),
         items: r.kind === 'GIFT' ? (Array.isArray(r.items) ? r.items : []).slice(0, 30).map(item) : undefined,
       }));
-      const rec = { id, batchNo: clip(b.batchNo, 4), label: clip(b.label, 40), fileName: clip(b.fileName, 200), rows, source: b.source === 'drive' ? 'drive' : 'upload', uploadedAt: new Date().toISOString(), uploadedBy: user.id };
+      const rec = { id, batchNo: clip(b.batchNo, 4), year: String(year), label, fileName: clip(b.fileName, 200), rows, source: b.source === 'drive' ? 'drive' : 'upload', uploadedAt: new Date().toISOString(), uploadedBy: user.id };
       await store.cmd(['HSET', QUALITY_KEY, id, JSON.stringify(rec)]);
-      return res.status(200).json({ success: true, batch: { id, label: rec.label, rows: rows.length } });
+      return res.status(200).json({ success: true, batch: { id, label: replyLabel(rec.label, user), rows: rows.length } });
     }
     return res.status(200).json({ success: false, error: 'Unsupported action' });
   } catch (e) {
@@ -201,13 +226,15 @@ async function checklists(req, res, user) {
     if (!p) return res.status(200).json({ success: false, error: 'Unsupported action' });
     if (!p.batchNo) return res.status(200).json({ success: false, error: '파일명에서 차수를 찾지 못했습니다. (예: … - 142차)_….xlsx)' });
     if (!Array.isArray(p.rows) || !p.rows.length) return res.status(200).json({ success: false, error: '분배 표(PLU · Description · 수량 · 리테일 …)를 찾지 못했습니다.' });
-    const id = 'C-' + clip(p.batchNo, 4);
-    const modified = clip(body.modified, 40);
+    const modified = clip(body.modified, 40), no = clip(p.batchNo, 4);
+    if (!/^\d{1,4}$/.test(no)) return res.status(200).json({ success: false, error: '차수 정보가 올바르지 않습니다.' });
+    const year = batchYear(no, p.year, clip(p.eta, 10) || kstDay(modified));
+    const id = batchKey('C', no, year);
     const oldRaw = await store.cmd(['HGET', CHECKLIST_KEY, id]);
     let old = null; try { old = oldRaw ? JSON.parse(oldRaw) : null; } catch (e) { old = null; }
     // 드라이브 자동 반영만: 더 오래된 파일이 늦게 와도 덮어쓰지 않음. 화면에서 직접 올린 파일은 항상 반영
     // (같은 파일명을 다시 보낸 경우는 해석 규칙이 바뀌었을 수 있으니 항상 반영)
-    if (user.drive && old && old.modified && modified && modified < old.modified && old.fileName !== clip(body.fileName, 300)) return res.status(200).json({ success: true, skipped: true, reason: '이미 더 최근 파일이 반영되어 있습니다.', batch: { id, label: old.label } });
+    if (user.drive && old && old.modified && modified && modified < old.modified && old.fileName !== clip(body.fileName, 300)) return res.status(200).json({ success: true, skipped: true, reason: '이미 더 최근 파일이 반영되어 있습니다.', batch: { id, label: replyLabel(String(old.label || ''), user) } });
     // 새 파일에서 입고일을 찾지 못하면(Checklist 시트 없음·파일명에 날짜 없음) 이미 저장된 입고일을 유지
     const eta = clip(p.eta, 10) || (old && old.eta) || '';
     const etaHistory = (old && Array.isArray(old.etaHistory) ? old.etaHistory : []).slice(-20);
@@ -223,7 +250,7 @@ async function checklists(req, res, user) {
     const keep = (v, o, n) => clip(v, n) || clip(o, n);
     const country = keep(p.country, old && old.country, 3);
     const rec = {
-      id, batchNo: clip(p.batchNo, 4), label: clip(p.batchNo, 4) + '차' + (country ? ' ' + country : ''), country, orders: keep(p.orders, old && old.orders, 200),
+      id, batchNo: no, year: String(year), label: batchLabel(no, year) + (country ? ' ' + country : ''), country, orders: keep(p.orders, old && old.orders, 200),
       eta, fileDate: keep(p.fileDate, old && old.fileDate, 10), etaHistory,
       info: { orders: keep(info.orders, oi.orders, 300), pallets: keep(info.pallets, oi.pallets, 40), products: keep(info.products, oi.products, 300), changes: keep(info.changes, oi.changes, 1000) },
       sheets: (Array.isArray(p.sheets) ? p.sheets : []).slice(0, 30).map(s => clip(s, 60)), cols: (Array.isArray(p.cols) ? p.cols : []).slice(0, 40).map(s => clip(s, 40)), rows,
@@ -231,7 +258,7 @@ async function checklists(req, res, user) {
     };
     await store.cmd(['HSET', CHECKLIST_KEY, id, JSON.stringify(rec)]);
     await syncInbound(store); // 입고·월별 입고현황·입고 상세조회 데이터도 체크리스트로 다시 만듦
-    return res.status(200).json({ success: true, batch: { id, label: rec.label, rows: rows.length, eta, etaChanged: !!(old && old.eta && old.eta !== eta) } });
+    return res.status(200).json({ success: true, batch: { id, label: replyLabel(rec.label, user), rows: rows.length, eta, etaChanged: !!(old && old.eta && old.eta !== eta) } });
   } catch (e) {
     return res.status(200).json({ success: false, error: failMsg('checklists', e) });
   }

@@ -110,16 +110,29 @@
       renderBatches();render();
     }).catch(function(){toast('품질리스트를 불러오지 못했습니다.')});
   }
+  /* 연도: 차수 번호가 2027년부터 해마다 1차로 다시 시작(저장 이름 Q-2027-1 / C-2027-1, 2026년은 Q-142 / C-142) */
+  function yearOf(b){return String(b.year||((/^[QC]-(20\d{2})-\d+$/.exec(b.id||'')||[])[1])||'2026')}
+  function years(){return uniq(batches.map(yearOf)).sort().reverse()}
+  function inYear(){var v=$('qlYear').value;return !v||v==='*'?batches:batches.filter(function(b){return yearOf(b)===v})}
+  // 제목·파일 이름용: 여러 해가 있고 한 해를 골랐을 때만 '2027년 '
+  function yearText(){var v=$('qlYear').value;return v&&v!=='*'&&years().length>1?v+'년 ':''}
+  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면 맨 위(가장 최근) 차수의 연도
+  function renderYears(want){
+    var sel=$('qlYear'),ys=years(),cur=want||sel.value;
+    sel.innerHTML=ys.length?ys.map(function(y){return '<option value="'+esc(y)+'">'+esc(y)+'년</option>'}).join('')+(ys.length>1?'<option value="*">전체 연도</option>':''):'<option value="">연도 없음</option>';
+    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=yearOf(batches[0]);
+  }
   function current(){var v=$('qlBatch').value;return !v||v==='*'?null:batches.find(function(b){return b.id===v})||null}
   function renderBatches(keep){
-    var sel=$('qlBatch'),cur=keep||sel.value;
-    sel.innerHTML=batches.length?batches.map(function(b){return '<option value="'+esc(b.id)+'">'+esc(b.label)+'</option>'}).join('')+(batches.length>1?'<option value="*">전체 차수 ('+batches.length+')</option>':''):'<option value="">차수 없음</option>';
-    if(cur&&(cur==='*'?batches.length>1:batches.some(function(b){return b.id===cur})))sel.value=cur;
+    var kb=keep&&batches.find(function(b){return b.id===keep});renderYears(kb?yearOf(kb):'');
+    var sel=$('qlBatch'),cur=keep||sel.value,list=inYear();
+    sel.innerHTML=list.length?list.map(function(b){return '<option value="'+esc(b.id)+'">'+esc(b.label)+'</option>'}).join('')+(list.length>1?'<option value="*">전체 차수 ('+list.length+')</option>':''):'<option value="">차수 없음</option>';
+    if(cur&&(cur==='*'?list.length>1:list.some(function(b){return b.id===cur})))sel.value=cur;
     $('qlDelete').hidden=!(isAdmin()&&current());
   }
   function rowsOf(){
     var b=current(),out=[];
-    (b?[b]:batches).forEach(function(x){(x.rows||[]).forEach(function(r,i){var inf=infoOf(r);out.push(Object.assign({batch:x,key:x.id+'#'+i},r,inf))})});
+    (b?[b]:inYear()).forEach(function(x){(x.rows||[]).forEach(function(r,i){var inf=infoOf(r);out.push(Object.assign({batch:x,key:x.id+'#'+i},r,inf))})});
     return out;
   }
   function masterNote(){
@@ -154,7 +167,7 @@
     var qtySum=list.reduce(function(s,r){return s+(Number(r.qty)||0)},0);
     $('qlCount').textContent=fmt(list.length);$('qlQty').textContent=fmt(qtySum);
     $('qlNoMgr').textContent=fmt(list.filter(function(r){return !r.mgr}).length);
-    $('qlTitle').textContent='품질리스트'+(b?' · '+b.label:batches.length?' · 전체 차수':'')+(kindFilter?' · '+kindFilter:'')+(mgrFilter?' · '+mgrFilter:'');
+    $('qlTitle').textContent='품질리스트'+(b?' · '+b.label:batches.length?' · '+yearText()+'전체 차수':'')+(kindFilter?' · '+kindFilter:'')+(mgrFilter?' · '+mgrFilter:'');
     $('qlMeta').textContent=b?(b.fileName||'')+(b.uploadedAt?' · '+b.uploadedAt.slice(0,10)+' 업로드':''):'';$('qlMeta').hidden=!b;
     if(!batches.length){$('qlList').innerHTML='<p class="ql-empty">'+(canEdit()?'데이터 › 업로드의 [품질리스트 Excel]에서 시험의뢰서 파일을 올려 주세요.':'아직 업로드된 품질리스트가 없습니다.')+'</p>';return}
     if(!list.length){$('qlList').innerHTML='<p class="ql-empty">조건에 맞는 제품이 없습니다.</p>';return}
@@ -179,15 +192,16 @@
       if(!p.rows.length)throw new Error('목록 시트((PLU) 칸이 있는 단품·GIFT 시트)를 찾지 못했습니다.');
       if(!p.batchNo)throw new Error('차수를 찾지 못했습니다. 파일명에 "142차"처럼 차수를 넣어 주세요.');
       var id='Q-'+p.batchNo,label=p.batchNo+'차';
-      return fetch(API).then(function(r){return r.json()}).then(function(j){
-        var exist=j&&j.success&&(j.batches||[]).some(function(b){return b.id===id});
-        if(exist&&!confirm(label+' 품질리스트가 이미 있습니다. 새 파일로 바꿀까요?'))return null;
-        var batch={id:id,batchNo:p.batchNo,label:label,fileName:file.name,rows:p.rows};
-        return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save',batch:batch})}).then(function(r){return r.json()}).then(function(s){
+      // 몇 년 차수인지는 서버가 정함(파일에 적힌 연도 → 올린 날짜). 같은 연도·차수가 있으면 바꿀지 물어본 뒤 다시 보냄
+      var batch={id:id,batchNo:p.batchNo,year:p.year,label:label,fileName:file.name,rows:p.rows};
+      var send=function(replace){return fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'save',ask:true,replace:replace,batch:batch})}).then(function(r){return r.json()})};
+      return send(false).then(function(s0){
+        if(s0&&s0.exists&&!confirm(s0.batch.label+' 품질리스트가 이미 있습니다. 새 파일로 바꿀까요?'))return null;
+        return (s0&&s0.exists?send(true):Promise.resolve(s0)).then(function(s){
           if(!s||!s.success)throw new Error((s&&s.error)||'저장하지 못했습니다.');
           var g=p.rows.filter(function(r){return r.kind==='GIFT'}).length;
-          toast(label+' 품질리스트 반영: 단품 '+fmt(p.rows.length-g)+'건 · GIFT '+fmt(g)+'건');
-          return load().then(function(){renderBatches(id);render()});
+          toast(s.batch.label+' 품질리스트 반영: 단품 '+fmt(p.rows.length-g)+'건 · GIFT '+fmt(g)+'건');
+          return load().then(function(){renderBatches(s.batch.id);render()});
         });
       });
     }).catch(function(e){toast(String((e&&e.message)||e))}).then(function(){busy=false;if(inp)inp.value=''});
@@ -221,7 +235,7 @@
      대체출고 복사·엑셀 등 다른 출력에는 넣지 않음 */
   var NO_MGR='담당자 없음';
   function mgrOf(r){return r.mgr||NO_MGR}
-  function baseTitle(b){return '품질리스트'+(b?' · '+b.label:batches.length>1?' · 전체 차수':'')}
+  function baseTitle(b){return '품질리스트'+(b?' · '+b.label:inYear().length>1?' · '+yearText()+'전체 차수':'')}
   function printList(){
     var v=lastView;if(!v||!v.list.length){toast('인쇄할 품질리스트가 없습니다.');return}
     var info=fmt(v.list.length)+'개 제품'+(v.q?' · 검색 "'+v.q+'"':'');
@@ -296,14 +310,14 @@
   function exportExcel(){
     var v=lastView;if(!v||!v.list.length){toast('내보낼 품질리스트가 없습니다.');return}
     xlsx().then(function(){
-      var title=(v.batch?v.batch.label:'전체 차수')+' 품질리스트'+(kindFilter?' · '+kindFilter:'')+(v.q?' · 검색 "'+v.q+'"':'');
+      var title=(v.batch?v.batch.label:yearText()+'전체 차수')+' 품질리스트'+(kindFilter?' · '+kindFilter:'')+(v.q?' · 검색 "'+v.q+'"':'');
       var aoa=[[title],HEAD].concat(flat(v).map(function(r){return r.map(function(x,i){return i===QTY_COL&&x!==''?Number(x):x})}));
       var ws=XLSX.utils.aoa_to_sheet(aoa);
       ws['!merges']=[{s:{r:0,c:0},e:{r:0,c:HEAD.length-1}}];
       ws['!cols']=[{wch:9},{wch:12},{wch:44},{wch:18},{wch:12},{wch:10},{wch:8}];
       ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:aoa.length-1,c:HEAD.length-1}})};
       var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'품질리스트');
-      var d=new Date(),name='품질리스트_'+(v.batch?v.batch.label:'전체차수')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
+      var d=new Date(),name='품질리스트_'+(v.batch?v.batch.label:yearText()+'전체차수').replace(/\s+/g,'')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
       XLSX.writeFile(wb,name);toast(name+' 저장');
     }).catch(function(e){toast('엑셀 내보내기에 실패했습니다. '+((e&&e.message)||''))});
   }
@@ -323,6 +337,7 @@
     document.querySelectorAll('.pluUploadFile').forEach(function(inp){inp.addEventListener('change',function(){var f=inp.files&&inp.files[0];if(!f)return;if(!canEdit()){toast('게스트는 업로드할 수 없습니다.');inp.value='';return}uploadMaster(f,inp)})});
     var view=$('qualityListView');if(!view)return;
     $('qlBatch').addEventListener('change',function(){$('qlDelete').hidden=!(isAdmin()&&current());render()});
+    $('qlYear').addEventListener('change',function(){mgrSel=[];mgrFilter='';renderBatches();render()});
     $('qlSearch').addEventListener('input',render);
     $('qlDelete').addEventListener('click',remove);
     $('qlCopy').addEventListener('click',copyText);

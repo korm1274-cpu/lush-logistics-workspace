@@ -55,15 +55,25 @@
     if(!info.eta)info.eta=info.etaAlt||'';delete info.etaAlt;
     return info;
   }
+  // 글자에 적힌 연도: '2027년 1차' · '27년 1차' · '2027-1차' → '2027' (없으면 ''). 'Spring 2026 - 1차'처럼 띄어 쓴 숫자는 주문 이름일 수 있어 연도로 보지 않음
+  function yearInText(t){
+    var m=/(?:^|[^0-9])(20\d{2}|\d{2})\s*년\s*도?\s*\d{1,4}\s*차/.exec(String(t||''))||/(?:^|[^0-9])(20\d{2})[-_.]\d{1,4}\s*차/.exec(String(t||''));
+    return m?(m[1].length===2?'20'+m[1]:m[1]):'';
+  }
   function parseName(fileName){
     var base=String(fileName||'').replace(/\.(xlsx|xls|xlsm)$/i,'');
     var bm=base.match(/(\d{1,4})\s*차/g),batchNo=bm?String(Number(bm[bm.length-1].replace(/\D/g,''))):'';
     var pm=base.match(/\(([^)]*\d+\s*차[^)]*)\)/)||base.match(/\((.*)\)/),inside=pm?pm[1]:'';
     var country=(inside.match(/^\s*([A-Z]{2,3})\b/)||[])[1]||'';
-    var orders=inside.replace(/^\s*[A-Z]{2,3}\s*/,'').replace(/\s*-\s*\d{1,4}\s*차.*$/,'').trim();
-    var dm=base.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/),ym=base.match(/_(20\d{2})\d{2,4}/);
-    var date=dm?(ym?ym[1]:String(new Date().getFullYear()))+'-'+pad(dm[1])+'-'+pad(dm[2]):'';
-    return{batchNo:batchNo,country:country,orders:orders.slice(0,200),fileDate:date};
+    var orders=inside.replace(/^\s*[A-Z]{2,3}\s*/,'').replace(/\s*-\s*(?:(?:20)?\d{2}\s*년\s*도?\s*|20\d{2}[-_.])?\d{1,4}\s*차.*$/,'').trim();
+    var dm=base.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/),ym=base.match(/_(20\d{2})(\d{2})\d{0,2}/),date='';
+    if(dm){
+      // 연말연시: 10~12월에 만든 파일의 1~3월 입고는 다음 해, 1월에 만든 파일의 12월 입고는 전년도(파일명에 만든 날짜가 없으면 오늘 기준, 12월↔1월만)
+      var now=new Date(),y=ym?+ym[1]:now.getFullYear(),sm=ym?+ym[2]:now.getMonth()+1,em=+dm[1];
+      if(ym?(sm>=10&&em<=3):(sm===12&&em===1))y++;else if(sm===1&&em===12)y--;
+      date=y+'-'+pad(dm[1])+'-'+pad(dm[2]);
+    }
+    return{batchNo:batchNo,year:yearInText(base),country:country,orders:orders.slice(0,200),fileDate:date};
   }
   /* 주문 시트 → B 줄 + C 상세 */
   var C_PLU=['結果plu','plu','item code','item number'],C_LOT=['lot no','lot no.','lot/serial','serial','lot'],C_DATE=['manu date','date made','made date','manufacture date','manufacturing date','mfg date','production date','date'],C_GDATE=['gift manu date'],C_REF=['ref no','ref no.','order number','sales order'],C_CASE=['case no','case no.','pallet n.','pallet no','pallet number','pallet','master pack'],C_QTY=['qty','pallet qty (ea)','quantity'];
@@ -132,7 +142,7 @@
       (own&&own.length?own:(details[r.plu]||[])).forEach(function(x){var key=[x.lot,x.date,x.ref,x.cs].join('|');if(seen[key]){seen[key].qty+=x.qty;return}var y={lot:x.lot,date:x.date,ref:x.ref,cs:x.cs,qty:x.qty};seen[key]=y;list.push(y)});
       r.details=list.slice(0,60);
     });
-    return{batchNo:meta.batchNo,country:meta.country,orders:meta.orders,fileDate:meta.fileDate,eta:info.eta||meta.fileDate,info:info,sheets:sheetNames,cols:cols,rows:rows};
+    return{batchNo:meta.batchNo,year:meta.year,country:meta.country,orders:meta.orders,fileDate:meta.fileDate,eta:info.eta||meta.fileDate,info:info,sheets:sheetNames,cols:cols,rows:rows};
   }
   // 브라우저(SheetJS) 시트 → aoa: 날짜 칸은 yyyy-mm-dd, 숫자는 원래 값(지수 표기·천 단위 쉼표 없이), 나머지는 보이는 글자
   function aoaFromSheetJS(ws,XLSX){

@@ -99,8 +99,9 @@
     return ok&&x.replace(/^0+/,'')===y.replace(/^0+/,'');
   }
   function isDay(s){return /^\d{4}-\d{2}-\d{2}$/.test(String(s||''))}
-  function qualityMatch(batchNo,rows){
-    var qb=quality['Q-'+batchNo];if(!qb)return null;
+  // 같은 연도·같은 차수끼리만: C-142 ↔ Q-142, C-2027-1 ↔ Q-2027-1
+  function qualityMatch(id,rows){
+    var qb=quality['Q-'+String(id).slice(2)];if(!qb)return null;
     var res={total:0,matched:0,unmatched:[]};
     rows.forEach(function(r){r.qn=0;r.qEntries=[]});
     (qb.rows||[]).forEach(function(e){
@@ -140,13 +141,26 @@
   }
   /* 입고일(실시간 입고 예정일) 필터: 비우면 전체 날짜, 하루 또는 기간(시작~종료)을 고르면 그 사이 입고 차수만.
      ckDate 값: '' / 'YYYY-MM-DD' / 'YYYY-MM-DD~YYYY-MM-DD'. 여러 차수면 '전체 차수'로 함께 보기 */
+  /* 연도: 차수 번호가 2027년부터 해마다 1차로 다시 시작(저장 이름 Q-2027-1 / C-2027-1, 2026년은 Q-142 / C-142) */
+  function yearOf(b){return String(b.year||((/^[QC]-(20\d{2})-\d+$/.exec(b.id||'')||[])[1])||'2026')}
+  function years(){return uniq(batches.map(yearOf)).sort().reverse()}
+  function inYear(){var v=$('ckYear').value;return !v||v==='*'?batches:batches.filter(function(b){return yearOf(b)===v})}
+  // 제목·파일 이름용: 여러 해가 있고 한 해를 골랐을 때만 '2027년 '
+  function yearText(){var v=$('ckYear').value;return v&&v!=='*'&&years().length>1?v+'년 ':''}
+  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면 맨 위(가장 최근) 차수의 연도
+  function renderYears(want){
+    var sel=$('ckYear'),ys=years(),cur=want||sel.value;
+    sel.innerHTML=ys.length?ys.map(function(y){return '<option value="'+esc(y)+'">'+esc(y)+'년</option>'}).join('')+(ys.length>1?'<option value="*">전체 연도</option>':''):'<option value="">연도 없음</option>';
+    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=yearOf(batches[0]);
+  }
   function dateRange(){var v=$('ckDate').value;if(!v)return null;var p=v.split('~');return{s:p[0],e:p[1]||p[0]}}
   // 제목·파일 이름용: '10/21 ' / '10/01~10/31 ' / ''
-  function rangeText(full){var r=dateRange();if(!r)return '';var f=full?function(x){return x}:md;return (r.s===r.e?f(r.s):f(r.s)+'~'+f(r.e))+' '}
-  function scope(){var r=dateRange();return r?batches.filter(function(b){return isDay(b.eta)&&b.eta>=r.s&&b.eta<=r.e}):batches}
+  function rangeText(full){var r=dateRange();if(!r)return yearText();var f=full?function(x){return x}:md;return (r.s===r.e?f(r.s):f(r.s)+'~'+f(r.e))+' '}
+  function scope(){var r=dateRange();var l=inYear();return r?l.filter(function(b){return isDay(b.eta)&&b.eta>=r.s&&b.eta<=r.e}):l}
   function current(){var v=$('ckBatch').value;return !v||v==='*'?null:scope().find(function(b){return b.id===v})||null}
   function selected(){var b=current();return b?[b]:($('ckBatch').value==='*'?scope():[])}
   function renderBatches(keep){
+    var kb=keep&&batches.find(function(b){return b.id===keep});renderYears(kb?yearOf(kb):'');
     var sel=$('ckBatch'),cur=keep||sel.value,list=scope();
     // '전체 차수'는 맨 위(눈에 잘 띄게). 따로 고른 게 없으면 지금처럼 첫 차수(가장 최근)부터
     sel.innerHTML=list.length?(list.length>1?'<option value="*">전체 차수 ('+list.length+')</option>':'')+list.map(function(b){return '<option value="'+esc(b.id)+'">'+esc(b.label)+' · '+(isDay(b.eta)?esc(md(b.eta))+' 입고':'입고일 미정')+'</option>'}).join(''):'<option value="">'+($('ckDate').value?'이 기간 입고 없음':'차수 없음')+'</option>';
@@ -184,7 +198,7 @@
   }
   function openCal(){var pop=$('ckCal');if(!pop)return;calMonth='';calStart='';buildCal();pop.hidden=false;$('ckDateBtn').setAttribute('aria-expanded','true')}
   function closeCal(){calStart='';var pop=$('ckCal');if(pop&&!pop.hidden){pop.hidden=true;$('ckDateBtn').setAttribute('aria-expanded','false')}}
-  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrSel=[];mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
+  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';renderYears(v?'*':yearOf(batches[0]||{}));syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrSel=[];mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
   function pickDay(key){
     if(!calStart){calStart=key;setDate(key,true);return} // 첫 번째: 그날 하루, 달력은 열어 둠
     var a=calStart<key?calStart:key,b=calStart<key?key:calStart;
@@ -223,8 +237,8 @@
     var all=[],qr=null,linked=[];
     sel.forEach(function(x){
       var rows=(x.rows||[]).map(function(r,i){var inf=infoOf(r.plu);return Object.assign({key:x.id+'#'+i,batch:x},r,inf)});
-      var res=qualityMatch(x.batchNo,rows);
-      if(res){linked.push(x.batchNo+'차');qr=qr||{total:0,matched:0,unmatched:[]};qr.total+=res.total;qr.matched+=res.matched;res.unmatched.forEach(function(u){qr.unmatched.push(Object.assign({batch:x.label},u))})}
+      var res=qualityMatch(x.id,rows);
+      if(res){linked.push((yearOf(x)>'2026'?yearOf(x)+'년 ':'')+x.batchNo+'차');qr=qr||{total:0,matched:0,unmatched:[]};qr.total+=res.total;qr.matched+=res.matched;res.unmatched.forEach(function(u){qr.unmatched.push(Object.assign({batch:x.label},u))})}
       all=all.concat(rows);
     });
     all.forEach(function(r){r.q=r.qn>0});
@@ -477,7 +491,7 @@
       ws['!cols']=rows[0].map(function(h){return{wch:h==='품명'||h==='제품명'?42:/LOT|REF|제조일자|Pallet|입고일/.test(h)?16:h==='제품코드'?12:10}});
       ws['!autofilter']={ref:XLSX.utils.encode_range({s:{r:1,c:0},e:{r:rows.length,c:rows[0].length-1}})};
       var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'입고리스트');
-      var d=new Date(),name='입고리스트샘플_'+(v.batch?v.batch.label.replace(/\s+/g,''):'전체차수'+(dateRange()?'_'+rangeText(true).trim().replace(/-/g,''):'')+(isSum?'_제품별합계':''))+(colFilter?'_'+colFilter:'')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
+      var d=new Date(),name='입고리스트샘플_'+(v.batch?v.batch.label.replace(/\s+/g,''):'전체차수'+(rangeText(true)?'_'+rangeText(true).trim().replace(/-/g,''):'')+(isSum?'_제품별합계':''))+(colFilter?'_'+colFilter:'')+'_'+d.getFullYear()+pad(d.getMonth()+1)+pad(d.getDate())+'.xlsx';
       XLSX.writeFile(wb,name);toast(name+' 저장');
     }).catch(function(e){toast('엑셀 내보내기에 실패했습니다. '+((e&&e.message)||''))});
   }
@@ -641,6 +655,8 @@
   function init(){
     document.querySelectorAll('.ckUploadFile').forEach(function(inp){inp.addEventListener('change',function(){var f=inp.files&&inp.files[0];if(!f)return;if(!canEdit()){toast('게스트는 업로드할 수 없습니다.');inp.value='';return}upload(f,inp)})});
     var view=$('checklistView');if(!view)return;
+    // 연도를 바꾸면 날짜 선택은 풀고 그 해의 가장 최근 차수부터
+    $('ckYear').addEventListener('change',function(){$('ckDate').value='';syncDateBtn();closeCal();sheetFilter='';mgrSel=[];mgrFilter='';palFocus=null;if($('ckPallet'))$('ckPallet').open=false;renderBatches();render()});
     $('ckBatch').addEventListener('change',function(){sheetFilter='';mgrSel=[];mgrFilter='';palFocus=null;if($('ckPallet'))$('ckPallet').open=false;var w=$('ckList').querySelector('.ck-table-wrap');if(w)w.scrollTop=0;$('ckDelete').hidden=!(isAdmin()&&current());render()});
     // 입고일 달력
     $('ckDateBtn').addEventListener('click',function(){var pop=$('ckCal');if(pop.hidden)openCal();else closeCal()});
