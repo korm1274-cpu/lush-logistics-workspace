@@ -116,11 +116,13 @@
   function inYear(){var v=$('qlYear').value;return !v||v==='*'?batches:batches.filter(function(b){return yearOf(b)===v})}
   // 제목·파일 이름용: 여러 해가 있고 한 해를 골랐을 때만 '2027년 '
   function yearText(){var v=$('qlYear').value;return v&&v!=='*'&&years().length>1?v+'년 ':''}
-  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면 맨 위(가장 최근) 차수의 연도
+  // 기본 연도: 올해(한국 시간). 올해 자료가 아직 없으면 자료가 있는 가장 최근 연도
+  function defaultYear(){var y=new Date(Date.now()+9*3600e3).toISOString().slice(0,4),ys=years();return ys.indexOf(y)>=0?y:ys[0]||''}
+  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면(화면을 새로 열 때) 기본 연도
   function renderYears(want){
     var sel=$('qlYear'),ys=years(),cur=want||sel.value;
     sel.innerHTML=ys.length?ys.map(function(y){return '<option value="'+esc(y)+'">'+esc(y)+'년</option>'}).join('')+(ys.length>1?'<option value="*">전체 연도</option>':''):'<option value="">연도 없음</option>';
-    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=yearOf(batches[0]);
+    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=defaultYear();
   }
   function current(){var v=$('qlBatch').value;return !v||v==='*'?null:batches.find(function(b){return b.id===v})||null}
   function renderBatches(keep){
@@ -349,7 +351,7 @@
     $('qlList').addEventListener('click',function(e){var ed=e.target.closest('[data-ql-mgr-edit]');if(ed){editMgr(ed);return}var t=e.target.closest('[data-ql-open]');if(!t)return;var k=t.getAttribute('data-ql-open');open[k]=!open[k];render()});
     // 화면이 새로 열릴 때마다 새로 받기
     var was=false;
-    var opened=function(){var on=view.classList.contains('active');if(on&&!was)load();was=on};
+    var opened=function(){var on=view.classList.contains('active');if(on&&!was){$('qlYear').value='';load()}was=on};
     new MutationObserver(opened).observe(view,{attributes:true,attributeFilter:['class']});
     opened();
   }

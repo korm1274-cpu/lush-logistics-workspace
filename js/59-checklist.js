@@ -147,11 +147,13 @@
   function inYear(){var v=$('ckYear').value;return !v||v==='*'?batches:batches.filter(function(b){return yearOf(b)===v})}
   // 제목·파일 이름용: 여러 해가 있고 한 해를 골랐을 때만 '2027년 '
   function yearText(){var v=$('ckYear').value;return v&&v!=='*'&&years().length>1?v+'년 ':''}
-  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면 맨 위(가장 최근) 차수의 연도
+  // 기본 연도: 올해(한국 시간). 올해 자료가 아직 없으면 자료가 있는 가장 최근 연도
+  function defaultYear(){var y=new Date(Date.now()+9*3600e3).toISOString().slice(0,4),ys=years();return ys.indexOf(y)>=0?y:ys[0]||''}
+  // want: 꼭 고를 연도. 없으면 보던 연도, 그것도 없으면(화면을 새로 열 때) 기본 연도
   function renderYears(want){
     var sel=$('ckYear'),ys=years(),cur=want||sel.value;
     sel.innerHTML=ys.length?ys.map(function(y){return '<option value="'+esc(y)+'">'+esc(y)+'년</option>'}).join('')+(ys.length>1?'<option value="*">전체 연도</option>':''):'<option value="">연도 없음</option>';
-    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=yearOf(batches[0]);
+    if(cur==='*'?ys.length>1:ys.indexOf(cur)>=0)sel.value=cur;else if(ys.length)sel.value=defaultYear();
   }
   function dateRange(){var v=$('ckDate').value;if(!v)return null;var p=v.split('~');return{s:p[0],e:p[1]||p[0]}}
   // 제목·파일 이름용: '10/21 ' / '10/01~10/31 ' / ''
@@ -198,7 +200,7 @@
   }
   function openCal(){var pop=$('ckCal');if(!pop)return;calMonth='';calStart='';buildCal();pop.hidden=false;$('ckDateBtn').setAttribute('aria-expanded','true')}
   function closeCal(){calStart='';var pop=$('ckCal');if(pop&&!pop.hidden){pop.hidden=true;$('ckDateBtn').setAttribute('aria-expanded','false')}}
-  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';renderYears(v?'*':yearOf(batches[0]||{}));syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrSel=[];mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
+  function setDate(v,keepOpen){palFocus=null;$('ckDate').value=v||'';renderYears(v?'*':defaultYear());syncDateBtn();if(keepOpen)buildCal();else closeCal();sheetFilter='';mgrSel=[];mgrFilter='';renderBatches(v&&scope().length>1?'*':'');render()}
   function pickDay(key){
     if(!calStart){calStart=key;setDate(key,true);return} // 첫 번째: 그날 하루, 달력은 열어 둠
     var a=calStart<key?calStart:key,b=calStart<key?key:calStart;
@@ -697,8 +699,8 @@
       if($('ckPalFull'))$('ckPalFull').addEventListener('click',printFullPallets);
     }
     var was=false;
-    // 화면을 새로 열면 전체 날짜·가장 최근 입고 예정 차수부터
-    var opened=function(){var on=view.classList.contains('active');if(on&&!was){if($('ckPallet'))$('ckPallet').open=false;$('ckDate').value='';syncDateBtn();colFilter='';load()}was=on};
+    // 화면을 새로 열면 올해·전체 날짜·가장 최근 입고 예정 차수부터
+    var opened=function(){var on=view.classList.contains('active');if(on&&!was){if($('ckPallet'))$('ckPallet').open=false;$('ckDate').value='';$('ckYear').value='';syncDateBtn();colFilter='';load()}was=on};
     new MutationObserver(opened).observe(view,{attributes:true,attributeFilter:['class']});
     opened();
   }
