@@ -155,7 +155,7 @@ async function qualityLists(req, res, user) {
       const p = require('../js/quality-parse.js').parseSheets(sheets, fileName);
       if (!p.rows.length) return res.status(200).json({ success: false, error: '목록 시트((PLU) 칸이 있는 단품·GIFT 시트)를 찾지 못했습니다.' });
       if (!p.batchNo) return res.status(200).json({ success: false, error: '차수를 찾지 못했습니다. 파일명에 "142차"처럼 차수를 넣어 주세요.' });
-      body = { action: 'save', batch: { id: 'Q-' + p.batchNo, batchNo: p.batchNo, year: p.year, label: p.batchNo + '차', fileName, rows: p.rows, source: 'drive' }, day: kstDay(clip(body.modified, 40)) }; // 예전 파일을 다시 보내도 그 해로 남게 파일 수정일 기준
+      body = { action: 'save', batch: { id: 'Q-' + p.batchNo, batchNo: p.batchNo, year: p.year || clip(body.folderYear, 4), label: p.batchNo + '차', fileName, rows: p.rows, source: 'drive' }, day: kstDay(clip(body.modified, 40)) }; // 연도: 파일에 적힌 연도 → 드라이브 폴더 이름의 연도 → 파일 수정일
     }
     if (body.action === 'save') {
       const b = body.batch || {};

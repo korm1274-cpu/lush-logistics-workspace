@@ -18,6 +18,7 @@
  *       이름: QUALITY_FOLDER_ID     값: 품질리스트 드라이브 폴더 ID(폴더 주소 folders/ 뒤 문자열)
  *       이름: CHECKLIST_FOLDER_ID   값: 입고리스트 드라이브 폴더 ID
  *       폴더가 여러 개면(예: 연도별 폴더) 쉼표로 이어 적기: 2026년폴더ID,2027년폴더ID — 모두 함께 살펴봅니다
+ *       품질리스트는 파일에 연도가 없으면 폴더 이름의 연도(예: '2027년 품질리스트')로 저장합니다 → 폴더 이름에 연도를 넣어 주세요
  *  4) 함수 선택에서 previewFiles 실행 → 권한 허용 → 실행 로그에 보낼 파일 목록이 나오는지 확인(실제 전송 없음)
  *  5) syncQualityFolder 실행 → 실행 로그에 '반영' 결과 확인 → 웹앱 확인
  *     (파일별 상태·건너뛴 이유·차수 겹침은 showStatus 실행 → 실행 로그)
@@ -29,7 +30,7 @@
 // ─── 설정 ───────────────────────────────────────────────
 var API_BASE = 'https://lush-logistics-workspace.vercel.app/api/team-data?part=';
 var FOLDERS = [
-  { idProp: 'QUALITY_FOLDER_ID', part: 'quality-lists', label: '품질리스트' },
+  { idProp: 'QUALITY_FOLDER_ID', part: 'quality-lists', label: '품질리스트', byFolderYear: true },
   { idProp: 'CHECKLIST_FOLDER_ID', part: 'checklists', label: '입고리스트' }
 ];
 // 폴더 ID는 코드(GitHub)에 두지 않고 스크립트 속성에서 읽음(QUALITY_FOLDER_ID, CHECKLIST_FOLDER_ID)
@@ -65,7 +66,7 @@ function syncQualityFolder() {
         var res = UrlFetchApp.fetch(API_BASE + fd.part, {
           method: 'post', contentType: 'application/json', muteHttpExceptions: true,
           headers: { 'x-sync-secret': secret },
-          payload: JSON.stringify({ action: 'import', fileName: f.getName(), modified: f.getLastUpdated().toISOString(), sheets: sheets })
+          payload: JSON.stringify({ action: 'import', fileName: f.getName(), modified: f.getLastUpdated().toISOString(), folderYear: folderYear_(f, fd), sheets: sheets })
         });
         var j = {}; try { j = JSON.parse(res.getContentText()); } catch (e) { j = {}; }
         if (res.getResponseCode() === 200 && j.success) {
@@ -95,12 +96,12 @@ function previewFiles() {
   FOLDERS.forEach(function (fd) {
     folderIds_(fd).forEach(function (id, i) {
       var name; try { name = DriveApp.getFolderById(id).getName(); } catch (e) { name = '열 수 없음(폴더 ID·보기 권한 확인)'; }
-      Logger.log('폴더 [' + fd.label + '] ' + (i + 1) + ') ' + name);
+      Logger.log('폴더 [' + fd.label + '] ' + (i + 1) + ') ' + name + (fd.byFolderYear ? ' → ' + (yearInName_(name) || '연도 없음(파일 수정일로 정함)') : ''));
     });
   });
   var list = pendingFiles_();
   Logger.log('보낼 파일 ' + list.length + '개');
-  list.forEach(function (x) { Logger.log('- [' + x.folder.label + '] ' + x.file.getName() + ' (' + x.file.getLastUpdated() + ')'); });
+  list.forEach(function (x) { Logger.log('- [' + x.folder.label + '] ' + x.file.getName() + (x.folder.byFolderYear ? ' → 폴더 연도 ' + (folderYear_(x.file, x.folder) || '없음') : '') + ' (' + x.file.getLastUpdated() + ')'); });
 }
 
 // 폴더 안 모든 파일의 상태: 반영됨(어느 차수로) / 건너뜀(이유) / 대기(아직 안 보냄 또는 수정됨)
@@ -145,19 +146,28 @@ function isTarget_(f) {
 }
 function sentKey_(f) { return 'sent_' + f.getId(); }
 function markSent_(f, how, note) { PropertiesService.getScriptProperties().setProperty(sentKey_(f), String(f.getLastUpdated().getTime()) + ':' + how + ':' + String(note || '').replace(/\s+/g, ' ').slice(0, 200)); }
+// 폴더 이름의 연도: '2027년 품질리스트' · '품질_2027' · '27년' → '2027'. 없거나 서로 다른 연도가 둘 이상이면 ''
+function yearInName_(name) {
+  var ys = [], re = /(?:^|\D)(?:(20\d{2})(?!\d)|(\d{2})(?=\s*년))/g, m;
+  while ((m = re.exec(String(name || '')))) { var y = m[1] || '20' + m[2]; if (ys.indexOf(y) < 0) ys.push(y); }
+  return ys.length === 1 ? ys[0] : '';
+}
+var FILE_YEAR = {}; // 파일 ID → 그 파일이 든 폴더의 연도(allFiles_에서 채움)
+function folderYear_(f, fd) { return fd.byFolderYear ? FILE_YEAR[f.getId()] || '' : ''; }
 // 폴더(하위 폴더 포함)의 대상 파일 전부. 바로가기(단축키)로 넣은 파일은 원본 파일로 따라감
 function allFiles_(fd) {
   var out = [], seen = {}, ids = folderIds_(fd), bad = 0;
-  function walk(folder) {
+  function walk(folder, upYear) {
+    var year = yearInName_(folder.getName()) || upYear || ''; // 하위 폴더 이름에 연도가 없으면 위 폴더의 연도
     var files = folder.getFiles();
     while (files.hasNext()) {
       var f = files.next();
       if (f.getMimeType() === MimeType.SHORTCUT) { try { f = DriveApp.getFileById(f.getTargetId()); } catch (e) { continue; } }
       if (!isTarget_(f) || seen[f.getId()]) continue;
-      seen[f.getId()] = 1; out.push(f);
+      seen[f.getId()] = 1; FILE_YEAR[f.getId()] = year; out.push(f);
     }
     var subs = folder.getFolders();
-    while (subs.hasNext()) walk(subs.next());
+    while (subs.hasNext()) walk(subs.next(), year);
   }
   // 여러 폴더 중 일부를 못 열면 기록만 남기고 나머지는 계속, 전부 못 열면(폴더가 하나일 때 포함) 오류로 멈춤
   ids.forEach(function (id, i) {
