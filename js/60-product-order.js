@@ -298,6 +298,25 @@
      첫 시트 1행 제목으로 칸 찾기(제품코드|코드 · PLU|수입상품코드 · 제품명|품명 · 담당), 제목이 없으면 A=제품코드 B=PLU C=제품명 D=담당.
      빈칸은 기존 값 유지. 미리보기(반영·새 제품·담당 변경·건너뜀) 확인 후 저장, 새 제품코드는 그 담당 제품들 맨 뒤에 정렬 순서로 추가 */
   var CODE_RE=/^[A-Za-z0-9][A-Za-z0-9\-_.]{0,39}$/;
+  var XL_CHUNK=2000,XL_MAX=20000; // 서버는 한 번에 2,000줄까지 받음 → 나눠서 차례로 저장. 한 파일은 최대 20,000줄
+  function saveExtraChunks(items){
+    var saved=0,sent=0,skipped=0;
+    function next(){
+      if(sent>=items.length)return Promise.resolve();
+      var part=items.slice(sent,sent+XL_CHUNK);
+      if(items.length>XL_CHUNK)toast('저장하는 중… '+sent+' / '+items.length+'줄');
+      return fetch(XAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'bulkSet',items:part})}).then(function(r){return r.json()}).then(function(j){
+        if(!j||!j.success)throw new Error((j&&j.error)||'반영하지 못했습니다.');
+        (j.items||[]).forEach(putExtra);saved+=j.saved||0;skipped+=(j.skipped||[]).length;sent+=part.length;
+        return next();
+      });
+    }
+    return next().then(function(){return{saved:saved,skipped:skipped}},function(e){
+      if(!sent)throw e;
+      buildSeen();renderView();
+      throw new Error('전체 '+items.length+'줄 중 '+sent+'줄까지만 저장했습니다. 같은 파일을 다시 올려 주세요. ('+String((e&&e.message)||e)+')');
+    });
+  }
   function readExtraExcel(file){
     if(!file)return;
     if(!canEditOrder()){toast('엑셀 올리기 권한이 없습니다.');return}
@@ -314,26 +333,30 @@
       var hasHead=col.code>=0,start=hasHead?1:0;
       if(!hasHead)col={code:0,plu:1,name:2,mgr:3};
       var cell=function(r,i){return i<0?'':String((r&&r[i])==null?'':r[i]).replace(/\s+/g,' ').trim()};
-      var items=[],skipped=[],seen={};
-      for(var ri=start;ri<aoa.length&&items.length<2000;ri++){
+      var items=[],skipped=[],seen={},clash=[];
+      for(var ri=start;ri<aoa.length;ri++){
         var r=aoa[ri],row=ri+1,c=cell(r,col.code),p=cell(r,col.plu).replace(/\.0+$/,''),n=cell(r,col.name).slice(0,120),m=cell(r,col.mgr).slice(0,40);
         if(!c&&!p&&!n&&!m)continue; // 빈 줄
         if(!CODE_RE.test(c)){skipped.push(row+'행 제품코드');continue}
         if(p&&!/^\d{1,20}$/.test(p)){skipped.push(row+'행 PLU');continue}
         var old=P.xCode[norm(c)];
         if(!p&&!m&&!(old&&(old.plu||old.mgr))){skipped.push(row+'행 PLU·담당 없음');continue}
-        if(seen[norm(c)]!=null)items[seen[norm(c)]]={row:row,code:c,plu:p,name:n,mgr:m}; // 같은 코드가 또 나오면 아래 줄 기준
+        if(seen[norm(c)]!=null){ // 같은 코드가 또 나오면 아래 줄 기준(빈칸은 위 줄 값 유지), PLU가 서로 다르면 확인 창에 알림
+          var up=items[seen[norm(c)]];
+          if(p&&up.plu&&p!==up.plu)clash.push(up.row+'·'+row+'행');
+          items[seen[norm(c)]]={row:row,code:c,plu:p||up.plu,name:n||up.name,mgr:m||up.mgr};
+        }
         else{seen[norm(c)]=items.length;items.push({row:row,code:c,plu:p,name:n,mgr:m})}
       }
       if(!items.length)throw new Error('반영할 줄이 없습니다.'+(skipped.length?' (건너뜀: '+skipped.slice(0,5).join(', ')+')':''));
+      if(items.length>XL_MAX)throw new Error('한 번에 '+XL_MAX+'줄까지 올릴 수 있습니다(지금 '+items.length+'줄). 파일을 나눠 올려 주세요. 저장한 것은 없습니다.');
       // PLU·제품코드·담당만 저장하고 정렬 순서는 건드리지 않음(순서표에 넣거나 옮기지 않음)
       var withPlu=items.filter(function(x){return x.plu}).length,withMgr=items.filter(function(x){return x.mgr}).length;
-      var msg='반영 '+items.length+'줄 (PLU 연결 '+withPlu+' · 담당 지정 '+withMgr+')'+(skipped.length?' · 건너뜀 '+skipped.length+'줄('+skipped.slice(0,6).join(', ')+(skipped.length>6?' …':'')+')':'')+'\n정렬 순서는 바뀌지 않습니다.\n\n반영할까요?';
+      var msg='반영 '+items.length+'줄 (PLU 연결 '+withPlu+' · 담당 지정 '+withMgr+')'+(skipped.length?' · 건너뜀 '+skipped.length+'줄('+skipped.slice(0,6).join(', ')+(skipped.length>6?' …':'')+')':'')+(clash.length?'\n같은 제품코드에 PLU가 다른 줄 '+clash.length+'건('+clash.slice(0,6).join(', ')+(clash.length>6?' …':'')+') — 아래 줄 PLU로 저장합니다.':'')+'\n정렬 순서는 바뀌지 않습니다.\n\n반영할까요?';
       if(!confirm(msg))return;
-      return fetch(XAPI,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'bulkSet',items:items})}).then(function(r){return r.json()}).then(function(j){
-        if(!j||!j.success)throw new Error((j&&j.error)||'반영하지 못했습니다.');
-        (j.items||[]).forEach(putExtra);buildSeen();renderView();
-        var sk=(j.skipped||[]).length;
+      return saveExtraChunks(items).then(function(j){
+        buildSeen();renderView();
+        var sk=j.skipped;
         toast('PLU·제품코드·담당 '+j.saved+'건 반영 (정렬 순서는 그대로)'+(sk?' · 서버에서 건너뜀 '+sk+'줄':''));
       });
     }).catch(function(e){toast(String((e&&e.message)||e))}).then(function(){var inp=$('moXFile');if(inp)inp.value=''});
