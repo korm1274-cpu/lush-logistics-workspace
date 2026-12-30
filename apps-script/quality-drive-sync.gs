@@ -17,6 +17,7 @@
  *       이름: QUALITY_SYNC_SECRET   값: Vercel 환경변수 QUALITY_SYNC_SECRET과 같은 값(16자 이상 임의 문자열)
  *       이름: QUALITY_FOLDER_ID     값: 품질리스트 드라이브 폴더 ID(폴더 주소 folders/ 뒤 문자열)
  *       이름: CHECKLIST_FOLDER_ID   값: 입고리스트 드라이브 폴더 ID
+ *       폴더가 여러 개면(예: 연도별 폴더) 쉼표로 이어 적기: 2026년폴더ID,2027년폴더ID — 모두 함께 살펴봅니다
  *  4) 함수 선택에서 previewFiles 실행 → 권한 허용 → 실행 로그에 보낼 파일 목록이 나오는지 확인(실제 전송 없음)
  *  5) syncQualityFolder 실행 → 실행 로그에 '반영' 결과 확인 → 웹앱 확인
  *     (파일별 상태·건너뛴 이유·차수 겹침은 showStatus 실행 → 실행 로그)
@@ -32,10 +33,13 @@ var FOLDERS = [
   { idProp: 'CHECKLIST_FOLDER_ID', part: 'checklists', label: '입고리스트' }
 ];
 // 폴더 ID는 코드(GitHub)에 두지 않고 스크립트 속성에서 읽음(QUALITY_FOLDER_ID, CHECKLIST_FOLDER_ID)
-function folderId_(fd) {
-  var id = PropertiesService.getScriptProperties().getProperty(fd.idProp);
-  if (!id) throw new Error('스크립트 속성 ' + fd.idProp + '가 없습니다(설치 방법 3단계).');
-  return id;
+// 폴더가 여러 개면 쉼표(또는 줄바꿈)로 구분. 폴더 주소를 통째로 넣어도 ID만 골라 씀
+function folderIds_(fd) {
+  var ids = String(PropertiesService.getScriptProperties().getProperty(fd.idProp) || '').split(/[,\s]+/).map(function (x) {
+    var m = x.match(/\/folders\/([\w-]+)/); return m ? m[1] : x;
+  }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  if (!ids.length) throw new Error('스크립트 속성 ' + fd.idProp + '가 없습니다(설치 방법 3단계).');
+  return ids;
 }
 var MAX_FILES_PER_RUN = 40;     // 한 번 실행에 보낼 최대 파일 수
 var TIME_BUDGET_MS = 4.5 * 60 * 1000; // 실행 시간 6분 제한 전에 멈추고 나머지는 다음 실행(10분 뒤)에
@@ -88,6 +92,12 @@ function syncQualityFolder() {
 
 // 보낼 파일 목록만 보기(실제 전송 없음)
 function previewFiles() {
+  FOLDERS.forEach(function (fd) {
+    folderIds_(fd).forEach(function (id, i) {
+      var name; try { name = DriveApp.getFolderById(id).getName(); } catch (e) { name = '열 수 없음(폴더 ID·보기 권한 확인)'; }
+      Logger.log('폴더 [' + fd.label + '] ' + (i + 1) + ') ' + name);
+    });
+  });
   var list = pendingFiles_();
   Logger.log('보낼 파일 ' + list.length + '개');
   list.forEach(function (x) { Logger.log('- [' + x.folder.label + '] ' + x.file.getName() + ' (' + x.file.getLastUpdated() + ')'); });
@@ -137,8 +147,8 @@ function sentKey_(f) { return 'sent_' + f.getId(); }
 function markSent_(f, how, note) { PropertiesService.getScriptProperties().setProperty(sentKey_(f), String(f.getLastUpdated().getTime()) + ':' + how + ':' + String(note || '').replace(/\s+/g, ' ').slice(0, 200)); }
 // 폴더(하위 폴더 포함)의 대상 파일 전부. 바로가기(단축키)로 넣은 파일은 원본 파일로 따라감
 function allFiles_(fd) {
-  var out = [], seen = {};
-  (function walk(folder) {
+  var out = [], seen = {}, ids = folderIds_(fd), bad = 0;
+  function walk(folder) {
     var files = folder.getFiles();
     while (files.hasNext()) {
       var f = files.next();
@@ -148,7 +158,15 @@ function allFiles_(fd) {
     }
     var subs = folder.getFolders();
     while (subs.hasNext()) walk(subs.next());
-  })(DriveApp.getFolderById(folderId_(fd)));
+  }
+  // 여러 폴더 중 일부를 못 열면 기록만 남기고 나머지는 계속, 전부 못 열면(폴더가 하나일 때 포함) 오류로 멈춤
+  ids.forEach(function (id, i) {
+    try { walk(DriveApp.getFolderById(id)); } catch (e) {
+      bad++;
+      if (bad === ids.length) throw e;
+      Logger.log('폴더를 읽지 못해 건너뜀: [' + fd.label + '] ' + (i + 1) + '번째 폴더 — ' + e);
+    }
+  });
   return out;
 }
 function pendingFiles_() {
