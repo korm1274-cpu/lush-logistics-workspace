@@ -5,12 +5,26 @@ const MENU_KEY="lush-logistics-v4-menus";
 const GROUP_KEY="lush-logistics-v4-groups";
 const USER_KEY="lush-logistics-v4-users";
 const HIST_KEY="lush-logistics-upload-history";
+/* 시작할 때 이 기기 저장소 때문에 멈추지 않게(저장 공간 부족·깨진 저장값이면 메뉴 글자가 모두 사라지던 문제)
+   - readStored: 저장값이 깨졌으면 기본값으로 시작. 깨진 재고·표 데이터 원본은 시작 과정에서 덮어쓰지 않음
+   - bootSave: 저장에 실패해도 화면은 계속 그림. 안내는 팀 데이터 동기화(js/15)에서 */
+const brokenStored=new Set();
+function readStored(key,isOk){
+  try{const v=JSON.parse(localStorage.getItem(key)||"null");if(v===null||isOk(v))return v}catch(e){}
+  brokenStored.add(key);console.warn("저장값을 읽지 못해 기본값으로 시작:",key);return null;
+}
+function bootSave(key,value){
+  if(brokenStored.has(key)&&(key===DATA_KEY||key===INVENTORY_KEY))return false;
+  try{localStorage.setItem(key,value);return true}catch(e){window.__storageSaveFailed=true;console.warn("이 기기에 저장하지 못함:",key,e&&e.name);return false}
+}
+const isObj=v=>!!v&&typeof v==="object"&&!Array.isArray(v);
+const isObjList=v=>Array.isArray(v)&&v.every(isObj);
 /* 로그인 역할과 맞춤: 메뉴 권한 칸 leader=관리자, editor=팀원, restricted=게스트 (admin은 Admin 메뉴 전용 내부값) */
 const ROLE_LABEL={admin:"관리자",leader:"관리자",editor:"팀원",restricted:"게스트"};
 const DEFAULT_GROUPS=[
  {id:"dashboard",label:"메인",icon:"layout-dashboard",visible:true,protected:true},{id:"statusboard",label:"현황판",icon:"monitor-up",visible:true},{id:"inventory",label:"재고",icon:"package-search",visible:true},{id:"inbound",label:"입고",icon:"package-plus",visible:true},{id:"outbound",label:"출고",icon:"truck",visible:true},{id:"traffic",label:"트래픽",icon:"signpost",visible:true},{id:"schedule",label:"일정",icon:"calendar-days",visible:true},{id:"issues",label:"이슈",icon:"triangle-alert",visible:true},{id:"productivity",label:"생산성",icon:"gauge",visible:true},{id:"floorboard",label:"대시보드",icon:"monitor",visible:true},{id:"simulation",label:"DAS 운영",icon:"boxes",visible:true},{id:"upload",label:"데이터",icon:"file-up",visible:true},{id:"admin",label:"Admin",icon:"settings-2",visible:true,protected:true}
 ];
-let GROUPS=JSON.parse(localStorage.getItem(GROUP_KEY)||"null")||structuredClone(DEFAULT_GROUPS);
+let GROUPS=readStored(GROUP_KEY,isObjList)||structuredClone(DEFAULT_GROUPS);
 GROUPS=GROUPS.map(g=>({...g,visible:g.visible!==false,protected:g.id==="dashboard"||g.id==="admin"||!!g.protected,icon:g.icon||"folder"}));
 for(const def of DEFAULT_GROUPS){
   if(!GROUPS.some(g=>g.id===def.id)){
@@ -32,8 +46,8 @@ if(localStorage.getItem(GROUP_MIGRATION_KEY)!=="1"){
   outboundGroup.label="출고";
   outboundGroup.icon=outboundGroup.icon||"truck";
   outboundGroup.visible=true;
-  localStorage.setItem(GROUP_KEY,JSON.stringify(GROUPS));
-  localStorage.setItem(GROUP_MIGRATION_KEY,"1");
+  bootSave(GROUP_KEY,JSON.stringify(GROUPS));
+  bootSave(GROUP_MIGRATION_KEY,"1");
 }
 const DEFAULT_MENUS=[
  {id:"dashboard-main",group:"dashboard",label:"메인 대시보드",kind:"view",target:"dashboard",visible:true,roles:["admin","leader","editor","restricted"],protected:true},
@@ -80,7 +94,7 @@ const DEFAULT_MENUS=[
  {id:"admin-main",group:"admin",label:"사용자 / 메뉴 / 권한 설정",kind:"view",target:"settings",visible:true,roles:["admin"],protected:true}
 ];
 const INVENTORY_SEED={"owners":{"TIME (SOILD)":{"label":"TIME (SOILD)","snapshots":{"2026-08-26":{"categories":["SOLID PERFUME","LIP SCRUB","LIP BALM","LIP GLOSS JELLY","FACIAL CLEANSER","MASCARA","BUBBLE BAR","디지털 전용"],"products":[{"id":"T0017200","name":"AMERICAN CREAM (SOLID PERFUME)","category":"SOLID PERFUME","system":86,"lots":[{"date":"2026-06-26","qty":86}]},{"id":"T0017199","name":"DIRTY (SOLID PERFUME)","category":"SOLID PERFUME","system":104,"lots":[{"date":"2026-06-25","qty":33},{"date":"2026-07-07","qty":71}]},{"id":"T0017197","name":"KARMA (SOLID PERFUME)","category":"SOLID PERFUME","system":83,"lots":[{"date":"2026-06-23","qty":83}]},{"id":"T0017201","name":"LORD OF MISRULE (SOLID PERFUME)","category":"SOLID PERFUME","system":4,"lots":[{"date":"2026-06-24","qty":4}]},{"id":"T0017196","name":"LUST (SOLID PERFUME)","category":"SOLID PERFUME","system":16,"lots":[{"date":"2026-06-12","qty":16}]},{"id":"T0017204","name":"PANSY (SOLID PERFUME)","category":"SOLID PERFUME","system":263,"lots":[{"date":"2026-06-23","qty":120},{"date":"2026-07-10","qty":143}]},{"id":"T0017195","name":"ROSE JAM (SOLID PERFUME)","category":"SOLID PERFUME","system":177,"lots":[{"date":"2026-06-30","qty":42},{"date":"2026-07-14","qty":135}]},{"id":"T0017202","name":"VANILLARY (SOLID PERFUME)","category":"SOLID PERFUME","system":30,"lots":[{"date":"2026-06-24","qty":30}]},{"id":"T0017203","name":"SHADE (SOLID PERFUME)","category":"SOLID PERFUME","system":43,"lots":[{"date":"2026-05-29","qty":40},{"date":"2026-07-08","qty":3}]},{"id":"T0017198","name":"ALINA (SOLID PERFUME)","category":"SOLID PERFUME","system":133,"lots":[{"date":"2026-04-23","qty":26},{"date":"2026-06-01","qty":71},{"date":"2026-07-01","qty":36}]},{"id":"T0017190","name":"CHELSEA MORNING (SOLID PERFUME)","category":"SOLID PERFUME","system":115,"lots":[{"date":"2026-06-05","qty":67},{"date":"2026-07-03","qty":48}]},{"id":"T0017194","name":"FRESH AS (SOLID PERFUME)","category":"SOLID PERFUME","system":75,"lots":[{"date":"2026-07-01","qty":35},{"date":"2026-07-16","qty":40}]},{"id":"T0017192","name":"NO WAY TO SAY GOODBYE (SOLID PERFUME)","category":"SOLID PERFUME","system":184,"lots":[{"date":"2026-07-03","qty":66},{"date":"2026-07-13","qty":118}]},{"id":"T0017191","name":"THE BEE`S KNEES (SOLID PERFUME)","category":"SOLID PERFUME","system":160,"lots":[{"date":"2026-04-24","qty":21},{"date":"2026-06-05","qty":71},{"date":"2026-07-01","qty":68}]},{"id":"T0017193","name":"VEGAN LEATHER JACKET (SOLID PERFUME)","category":"SOLID PERFUME","system":107,"lots":[{"date":"2026-06-05","qty":48},{"date":"2026-07-03","qty":59}]},{"id":"T0011620","name":"BUBBLE GUM (LIP SCRUB)","category":"LIP SCRUB","system":68,"lots":[{"date":"2026-06-30","qty":68}]},{"id":"T0014594","name":"CHERRY (LIP SCRUB)","category":"LIP SCRUB","system":36,"lots":[{"date":"2026-06-22","qty":36}]},{"id":"T0010686","name":"HONEY (LIP SCRUB)","category":"LIP SCRUB","system":89,"lots":[{"date":"2026-06-22","qty":44},{"date":"2026-06-22","qty":45}]},{"id":"T0001371","name":"MINT JULIPS (LIP SCRUB)","category":"LIP SCRUB","system":76,"lots":[{"date":"2026-06-02","qty":76}]},{"id":"T0014494","name":"WATERMELON SUGAR (LIP SCRUB)","category":"LIP SCRUB","system":0,"lots":[]},{"id":"T0016964","name":"STICKY DATES (LIP SCRUB)","category":"LIP SCRUB","system":66,"lots":[{"date":"2026-06-23","qty":21},{"date":"2026-06-23","qty":45}]},{"id":"T0006321","name":"HONEY TRAP (LIP BALM)","category":"LIP BALM","system":12,"lots":[{"date":"2026-07-01","qty":12}]},{"id":"T0018105","name":"KEY LIME PIE 12G (LIP BALM)","category":"LIP BALM","system":58,"lots":[{"date":"2026-06-02","qty":58}]},{"id":"T0006323","name":"LIP SERVICE (LIP BALM)","category":"LIP BALM","system":51,"lots":[{"date":"2026-05-25","qty":22},{"date":"2026-06-22","qty":29}]},{"id":"T0006326","name":"ROSE LOLLIPOP (LIP BALM)","category":"LIP BALM","system":0,"lots":[]},{"id":"T0017480","name":"THE KISS (LIP GLOSS JELLY)","category":"LIP GLOSS JELLY","system":197,"lots":[{"date":"2026-05-29","qty":175},{"date":"2026-06-26","qty":22}]},{"id":"T0017481","name":"SHIMMY SHIMMY (LIP GLOSS JELLY)","category":"LIP GLOSS JELLY","system":12,"lots":[{"date":"2026-05-28","qty":12}]},{"id":"T0017482","name":"SEX BOMB (LIP GLOSS JELLY)","category":"LIP GLOSS JELLY","system":41,"lots":[{"date":"2026-05-29","qty":27},{"date":"2026-06-24","qty":14}]},{"id":"T0019102","name":"ACAI & SACHA INCHI 60G (FACIAL CLEANSER)","category":"FACIAL CLEANSER","system":0,"lots":[]},{"id":"T0019104","name":"HONEY, BEESWAX & ALMOND OIL 60G (FACIAL CLEANSER)","category":"FACIAL CLEANSER","system":0,"lots":[]},{"id":"T0019103","name":"TURMERIC & ARGAN OIL 60G (FACIAL CLEANSER)","category":"FACIAL CLEANSER","system":0,"lots":[]},{"id":"T0019105","name":"OAT 60G (CLEANSING BALM)","category":"FACIAL CLEANSER","system":0,"lots":[]},{"id":"T0016436","name":"EARTH 12g (NAKED MASCARA)","category":"MASCARA","system":25,"lots":[{"date":"2026-03-24","qty":7},{"date":"2026-04-24","qty":2},{"date":"2026-05-18","qty":16}]},{"id":"T0016435","name":"OCEAN 12g (NAKED MASCARA)","category":"MASCARA","system":31,"lots":[{"date":"2026-03-24","qty":12},{"date":"2026-05-11","qty":19}]},{"id":"T0016434","name":"ORCA 12g (NAKED MASCARA)","category":"MASCARA","system":31,"lots":[{"date":"2026-04-17","qty":11},{"date":"2026-05-18","qty":20}]},{"id":"T0016437","name":"REEF 12g (NAKED MASCARA)","category":"MASCARA","system":37,"lots":[{"date":"2026-02-12","qty":7},{"date":"2026-03-12","qty":5},{"date":"2026-03-12","qty":16},{"date":"2026-05-11","qty":9}]},{"id":"T0013672","name":"BIG BOTTLE OF CALM (REUSABLE BUBBLE BAR)","category":"BUBBLE BAR","system":0,"lots":[]},{"id":"T0013665","name":"MILKY BATH BUBBLE BOTTLE (BUBBLE BAR)_NEW","category":"BUBBLE BAR","system":385,"lots":[{"date":"2026-07-02","qty":159},{"date":"2026-07-14","qty":226}]},{"id":"T0014048","name":"RAINBOW (BUBBLE BAR)","category":"BUBBLE BAR","system":228,"lots":[{"date":"2026-07-02","qty":228}]},{"id":"T0019101","name":"29 HIGH STREET (SOLID PERFUME)","category":"디지털 전용","system":0,"lots":[]}]}}}}};
-let inventoryDb=JSON.parse(localStorage.getItem(INVENTORY_KEY)||"null")||INVENTORY_SEED;
+let inventoryDb=readStored(INVENTORY_KEY,isObj)||INVENTORY_SEED;
 let currentInventoryOwner=null;
 let currentInventoryDate=null;
 function normalizeInventoryDb(){
@@ -105,7 +119,7 @@ function normalizeInventoryDb(){
       }
     }
   }
-  if(changed)localStorage.setItem(INVENTORY_KEY,JSON.stringify(inventoryDb));
+  if(changed)bootSave(INVENTORY_KEY,JSON.stringify(inventoryDb));
 }
 normalizeInventoryDb();
 const INVENTORY_ARCHIVE_KEY="lush-logistics-v4-inventory-archive";
@@ -120,7 +134,7 @@ function archiveOldInventorySnapshots(){
   const cutoff=new Date();cutoff.setDate(cutoff.getDate()-INVENTORY_RETENTION_DAYS);
   const cutoffStr=`${cutoff.getFullYear()}-${String(cutoff.getMonth()+1).padStart(2,"0")}-${String(cutoff.getDate()).padStart(2,"0")}`;
   const archive=readInventoryArchive();
-  let changed=false;
+  let changed=false;const moved=[];
   for(const [owner,o] of Object.entries(inventoryDb.owners||{})){
     const dates=Object.keys(o.snapshots||{}).sort();
     if(dates.length<=1)continue;
@@ -128,10 +142,13 @@ function archiveOldInventorySnapshots(){
     const toMove=dates.filter(d=>d<cutoffStr&&d!==latest);
     if(!toMove.length)continue;
     if(!archive.owners[owner])archive.owners[owner]={label:o.label||owner,snapshots:{}};
-    toMove.forEach(d=>{archive.owners[owner].snapshots[d]=o.snapshots[d];delete o.snapshots[d]});
+    toMove.forEach(d=>{archive.owners[owner].snapshots[d]=o.snapshots[d];moved.push([o,d,o.snapshots[d]]);delete o.snapshots[d]});
     changed=true;
   }
-  if(changed){saveInventoryArchive(archive);localStorage.setItem(INVENTORY_KEY,JSON.stringify(inventoryDb))}
+  if(!changed)return;
+  // 보관함 저장에 실패하면 옮기려던 스냅샷을 되돌려 놓음(재고 기록이 사라지지 않게)
+  if(!bootSave(INVENTORY_ARCHIVE_KEY,JSON.stringify(archive))){moved.forEach(([o,d,snap])=>{o.snapshots[d]=snap});return}
+  bootSave(INVENTORY_KEY,JSON.stringify(inventoryDb));
 }
 archiveOldInventorySnapshots();
 
@@ -145,9 +162,9 @@ const DEFAULT_DATA={
  schedule:{"통합 일정":{cols:["일자","구분","업무명","담당자","시작","종료","상태","비고"],rows:[["2026-08-28","입고","102차 입고","TIME","09:00","12:00","완료",""]]}},
  issues:{"오출고":{cols:["일자","매장","제품","수량","금액","담당자","처리상태","비고"],rows:[["2026-08-28","강남역","Sample A","2","32000","TIME","확인중",""]]},"파손":{cols:["일자","제품","입고차수","파손수량","원인","담당자","처리상태","비고"],rows:[["2026-08-28","Sample B","102차","4","운송","BUS","확인중",""]]}}
 };
-let db=JSON.parse(localStorage.getItem(DATA_KEY)||"null")||structuredClone(DEFAULT_DATA);
-if(db&&db.inventory){delete db.inventory.SAND; const total=db.inventory["총 재고파일"]; if(total&&Array.isArray(total.rows)) total.rows=total.rows.filter(r=>String(r?.[0]||"").toUpperCase()!=="SAND"); localStorage.setItem(DATA_KEY,JSON.stringify(db));}
-let menus=JSON.parse(localStorage.getItem(MENU_KEY)||"null")||structuredClone(DEFAULT_MENUS);
+let db=readStored(DATA_KEY,isObj)||structuredClone(DEFAULT_DATA);
+if(db&&db.inventory){delete db.inventory.SAND; const total=db.inventory["총 재고파일"]; if(total&&Array.isArray(total.rows)) total.rows=total.rows.filter(r=>String(r?.[0]||"").toUpperCase()!=="SAND"); bootSave(DATA_KEY,JSON.stringify(db));}
+let menus=readStored(MENU_KEY,isObjList)||structuredClone(DEFAULT_MENUS);
 /* Admin > 메뉴 관리에서 삭제한 메뉴 id 목록(기본 메뉴가 자동으로 다시 추가되지 않게) */
 const DELETED_MENU_KEY="lush-menu-deleted-v1";
 function readDeletedMenuIds(){try{const v=JSON.parse(localStorage.getItem(DELETED_MENU_KEY)||"[]");return Array.isArray(v)?v.filter(x=>typeof x==="string"):[]}catch(e){return[]}}
@@ -268,7 +285,7 @@ function normalizeMenus(){
       const m=cleaned.find(x=>x.id===id);
       if(m){m.group="outbound";m.visible=true;}
     });
-    localStorage.setItem(OUTBOUND_MENU_MIGRATION_KEY,"1");
+    bootSave(OUTBOUND_MENU_MIGRATION_KEY,"1");
   }
 
   /* 출고 요청 관리는 새 '트래픽' 주항목의 첫 번째 메뉴로 이동 (기존 사용자에게도 반영) */
@@ -289,7 +306,7 @@ function normalizeMenus(){
       const item={id:"issue-defect",group:"issues",label:"제품 불량",kind:"view",target:"defectView",visible:true,roles:["admin","leader","editor","restricted"]};
       cleaned.splice(after<0?cleaned.length:after+1,0,item);
     }
-    localStorage.setItem("lush-menu-defect-added-v1","1");
+    bootSave("lush-menu-defect-added-v1","1");
   }
   /* 계정 관리는 Admin > 사용자 관리 탭으로 옮겨서, 잠깐 있던 '계정 관리' 메뉴는 저장된 목록에서 빼기 */
   {const i=cleaned.findIndex(m=>m.id==="admin-accounts");if(i>=0)cleaned.splice(i,1);}
@@ -300,7 +317,7 @@ function normalizeMenus(){
       const item={id:"inv-stock",group:"inventory",label:"재고",kind:"view",target:"stockView",visible:true,roles:["admin","leader","editor"]};
       cleaned.splice(after<0?cleaned.length:after+1,0,item);
     }
-    localStorage.setItem("lush-menu-stock-added-v1","1");
+    bootSave("lush-menu-stock-added-v1","1");
   }
 
   /* 입고 메뉴 정리(팀 공유 메뉴 설정에도 반영)
@@ -326,7 +343,7 @@ function normalizeMenus(){
   const deletedMenuIds=new Set(readDeletedMenuIds());
   if(deletedMenuIds.size)cleaned=cleaned.filter(m=>!deletedMenuIds.has(m.id));
   menus=cleaned;
-  localStorage.setItem(MENU_KEY,JSON.stringify(menus));
+  bootSave(MENU_KEY,JSON.stringify(menus));
   ensureDefaultGroups();
 }
 /* 팀 공유 메뉴 설정(GROUPS 통째 교체)을 받은 뒤에도 새 기본 대분류(예: 시뮬레이션)가 빠지지 않게,
@@ -342,10 +359,10 @@ function ensureDefaultGroups(){
   }
   const simGroup=GROUPS.find(g=>g.id==="simulation");
   if(simGroup&&simGroup.label==="시뮬레이션"){simGroup.label="DAS 운영";added=true;}
-  if(added)localStorage.setItem(GROUP_KEY,JSON.stringify(GROUPS));
+  if(added)bootSave(GROUP_KEY,JSON.stringify(GROUPS));
 }
 normalizeMenus();
-let users=JSON.parse(localStorage.getItem(USER_KEY)||"null")||structuredClone(DEFAULT_USERS);
+let users=readStored(USER_KEY,isObjList)||structuredClone(DEFAULT_USERS);
 let currentRole="admin",currentSheet=null,dirty=false;
 function saveMenus(){localStorage.setItem(MENU_KEY,JSON.stringify(menus))} function saveGroups(){localStorage.setItem(GROUP_KEY,JSON.stringify(GROUPS))} function saveUsers(){localStorage.setItem(USER_KEY,JSON.stringify(users))} function saveDb(){localStorage.setItem(DATA_KEY,JSON.stringify(db));dirty=false;saveState.textContent="자동 저장됨";saveBadge.textContent="AUTO SAVE"}
 function esc(s){return String(s??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll('"','&quot;')}

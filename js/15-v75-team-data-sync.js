@@ -26,10 +26,12 @@
   }
   function applyMenuCfg(cfg){
     try{
-      origSetItem(MENU_CFG_KEY,JSON.stringify(cfg));
-      origSetItem(MENU_KEY_LOCAL,JSON.stringify(cfg.menus));
-      if(cfg.groups)origSetItem(GROUP_KEY_LOCAL,JSON.stringify(cfg.groups));
-      if(Array.isArray(cfg.deletedMenus))origSetItem(DELETED_MENU_KEY_LOCAL,JSON.stringify(cfg.deletedMenus.filter(x=>typeof x==='string')));
+      // 저장 공간이 부족해 저장하지 못해도 이번 화면에는 팀 메뉴 설정을 적용
+      const keep=(k,v)=>{try{saveOrKeep(k,v)}catch(e){window.__storageSaveFailed=true}};
+      keep(MENU_CFG_KEY,JSON.stringify(cfg));
+      keep(MENU_KEY_LOCAL,JSON.stringify(cfg.menus));
+      if(cfg.groups)keep(GROUP_KEY_LOCAL,JSON.stringify(cfg.groups));
+      if(Array.isArray(cfg.deletedMenus))keep(DELETED_MENU_KEY_LOCAL,JSON.stringify(cfg.deletedMenus.filter(x=>typeof x==='string')));
       try{menus=cfg.menus}catch(e){}
       try{if(cfg.groups)GROUPS=cfg.groups}catch(e){}
       try{if(typeof normalizeMenus==='function')normalizeMenus()}catch(e){}
@@ -92,7 +94,20 @@
   /* 받아오기 도중 덮어쓰기 방지: 이 기기에서 바뀔 때마다 localSeq를 올리고, 서버로 올리는 중이면 pushing>0.
      받아온 내용을 적용하기 직전에 둘을 다시 보고, 그사이 바뀌었거나 올리는 중이면 덮어쓰지 않고 잠시 뒤 다시 받음
      (예전엔 받아오는 도중 완료 처리하면 이전 서버 내용이 덮어써 '미완료'로 되살아나고 그대로 서버에 올라감) */
-  let localSeq=0,pushing=0;
+  let localSeq=0,pushing=0,storageWarned=false;
+  function warnStorage(){
+    if(!window.__storageSaveFailed||storageWarned)return;storageWarned=true;
+    // 동기화 알림 띠(showSyncIssue)는 다른 동기화가 성공하면 지워지므로 따로 표시. ×를 누르면 이번 접속 동안 닫힘
+    const show=()=>{
+      const bar=document.createElement('div'),x=document.createElement('button');
+      bar.id='storageIssueBar';bar.setAttribute('role','alert');
+      bar.style.cssText='position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:10049;width:max-content;max-width:calc(100vw - 32px);box-sizing:border-box;background:#fff8e6;color:#7a4b00;border:1.5px solid #f0cf86;border-radius:12px;padding:10px 40px 10px 14px;font-size:13px;font-weight:700;line-height:1.5;box-shadow:0 8px 24px rgba(20,30,40,.14)';
+      bar.textContent='이 브라우저의 저장 공간이 부족합니다. 화면은 볼 수 있지만 이 PC에 저장되지 않는 내용이 있을 수 있으니 담당자에게 알려주세요.';
+      x.type='button';x.textContent='×';x.setAttribute('aria-label','닫기');x.style.cssText='position:absolute;right:8px;top:6px;width:28px;height:28px;border:0;background:none;color:inherit;font-size:18px;cursor:pointer';
+      x.onclick=()=>bar.remove();bar.appendChild(x);document.body.appendChild(bar);
+    };
+    if(document.body)show();else document.addEventListener('DOMContentLoaded',show);
+  }
   function pushTeamData(){
     localSeq++;
     clearTimeout(pushTimer);
@@ -222,6 +237,7 @@
         if(typeof window.renderOpsDashboard==='function')window.renderOpsDashboard();
       }
     }catch(e){console.error('team-data pull failed',e)}
+    warnStorage();
     pulling=false;
   }
   /* 저장 감지는 Storage.prototype.setItem에서(localStorage만):
@@ -230,6 +246,14 @@
   const protoSetItem=Storage.prototype.setItem;
   const origSetItem=(k,v)=>protoSetItem.call(localStorage,k,v);
   try{if(localStorage.getItem('setItem')!==null)localStorage.removeItem('setItem')}catch(e){}
+  /* 저장 공간이 부족해 팀 데이터(공지·요청 등)를 저장하지 못하면 화면이 켜져 있는 동안 메모리에 두고 거기서 읽음
+     → 공지가 보이고, 이 기기에서 바꾼 내용도 서버로 올라감. 다시 저장에 성공하면 메모리 값은 버림 */
+  const memory=new Map(),TEAM_KEYS=new Set(Object.values(KEYS).concat(MENU_CFG_KEY)),protoGetItem=Storage.prototype.getItem;
+  function saveOrKeep(k,v){
+    try{origSetItem(k,v);memory.delete(k)}
+    catch(e){if(!TEAM_KEYS.has(k))throw e;memory.set(k,String(v));window.__storageSaveFailed=true;warnStorage()}
+  }
+  Storage.prototype.getItem=function(k){return this===localStorage&&memory.has(k)?memory.get(k):protoGetItem.call(this,k)};
   Storage.prototype.setItem=function(k,v){
     if(this!==localStorage)return protoSetItem.call(this,k,v);
     /* 출고 요청·공지·제품 확보를 이 기기에서 저장할 때(서버에서 받은 내용으로 바꾸는 경우 제외)
@@ -260,11 +284,11 @@
           });
           if(touched)v=JSON.stringify(arr);
           const keep=new Set(arr.map(r=>r&&r.id).filter(Boolean)),removed=[...beforeMap.keys()].filter(id=>!keep.has(id));
-          if(removed.length){const del=readLocal(dk);removed.forEach(id=>{if(!del.includes(id))del.push(id)});origSetItem(dk,JSON.stringify(del.slice(-2000)))}
+          if(removed.length){const del=readLocal(dk);removed.forEach(id=>{if(!del.includes(id))del.push(id)});saveOrKeep(dk,JSON.stringify(del.slice(-2000)))}
         }
       }catch(e){}
     }
-    origSetItem(k,v);
+    saveOrKeep(k,v);
     // 서버에서 받은 내용을 적용하는 중(applyingServer)에는 다시 올리지 않음(이 기기에만 있던 건은 needPush로 따로 올림)
     if(!applyingServer&&(k===KEYS.notices||k===KEYS.todos||k===KEYS.requests||k===KEYS.productivity||k===KEYS.defects||k===KEYS.stock||k===MENU_CFG_KEY))pushTeamData();
   };
